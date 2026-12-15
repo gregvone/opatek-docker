@@ -1,7 +1,9 @@
 # M100 Linux print queue
 
-Compose runs CUPS in a private Docker service and installs Samba's `smbspool` backend. Its default queue URI is the existing `smb://sunnyvale/M100` share. The CUPS service has no published host port.
+For an M100 shared from Windows, set `OPATEK_M100_AUTH_FILE` to the absolute host path of a Samba authentication file. Use the `username`, `password`, and `domain` fields supported by `smbclient -A`. Keep the file outside the checkout, readable only by its owner. Set `OPATEK_M100_URI` if the default `smb://sunnyvale/M100` needs a different share or host address. Keep credentials out of the URI.
 
-The queue starts in raw mode if `printer/M100.ppd` is absent. Raw mode is provisional: the Windows shared queue and printer need a compatible raster/command stream, so a successful CUPS submission alone does not prove a readable label. The installed Windows driver is QuYin M100; the manufacturer publishes a universal Linux driver, but its M100 profile and the SMB path still need physical validation. Do not claim printing is complete until a 40 × 30 mm test verifies dimensions, QR readability, orientation, offsets, and queue outcome.
+When the authentication file is configured, Opa TEK converts rendered labels to monochrome M100 raster jobs at 203 DPI and submits them to its private raw CUPS queue. The backend uses the mounted authentication file. The raster supports up to 384 dots across and 559 dots in the feed direction.
 
-To use a Linux PPD, place the verified `M100.ppd` and any required filter files in this directory and configure the CUPS image with those files. Do not commit vendor driver binaries or printer credentials here. If `sunnyvale` does not resolve inside Docker, set `OPATEK_M100_URI` in the local `.env` file to an SMB URI using the server's LAN IP. Any required SMB authentication must be configured locally and kept out of Git and Opa TEK backups.
+A successful submission means CUPS queued the job. Verify a physical 40 × 30 mm label, including QR readability, orientation, offsets, and feed length.
+
+Deployments without an authentication file retain the generic CUPS PDF path. Supply a compatible Linux PPD/filter for that path. A raw queue alone does not convert PDF to M100 raster data.

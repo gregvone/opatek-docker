@@ -134,6 +134,48 @@ def test_render_submit_deduplicate_and_reuse_exact_label(tmp_path, monkeypatch):
         database.close()
 
 
+def test_direct_print_reissues_windows_label_at_docker_address(tmp_path, monkeypatch):
+    database = Database(tmp_path)
+    database.initialize()
+    try:
+        [item] = cultures.register_cultures(database, registration(database))
+        original = 'https://192.0.2.10:8443'
+        current = 'http://192.0.2.20:8085'
+        request = labels.LabelRequest(record_ids=[item['id']], purpose='direct')
+        observed = []
+
+        @contextmanager
+        def printer(_queue, _stock):
+            yield 'M100', PageGeometry((203, 203), (320, 240), (320, 240))
+
+        def submit(_queue, _geometry, _title, pages, on_start):
+            observed.append(pages[0].tobytes())
+            on_start(1)
+            return 1
+
+        monkeypatch.setattr(labels, 'printer_context', printer)
+        monkeypatch.setattr(labels, 'submit_pages', submit)
+        original_job = uuid4()
+        labels.print_labels(database, original_job, request, original)
+        new_job = uuid4()
+        expected = labels.preview_labels(database, request, current)
+        operation = request.model_copy(update={'preview_hash': expected['preview_hash']})
+        receipt = labels.print_labels(database, new_job, operation, current)
+        assert receipt['state'] == 'queued'
+        assert labels.print_labels(database, new_job, operation, current) == receipt
+        expected_png = b64decode(expected['items'][0]['image'].split(',')[1])
+        assert observed[1] == Image.open(BytesIO(expected_png)).tobytes()
+        assert len(observed) == 2 and observed[0] != observed[1]
+        assert {job['id'] for job in labels.history(database, item['id'])} == {str(original_job), str(new_job)}
+        with database.engine.connect() as connection:
+            assert connection.exec_driver_sql('SELECT url FROM label_link').scalar_one() == f"{original}/r/{item['id']}"
+        reuse = labels.LabelRequest(record_ids=[item['id']], purpose='replacement', previous_job=new_job)
+        with pytest.raises(StaleSetting, match='saved label uses another Opa TEK URL'):
+            labels.print_labels(database, uuid4(), reuse, original)
+    finally:
+        database.close()
+
+
 def test_populated_label_receipt_upgrade_preserves_exact_replay_and_count(tmp_path):
     database = Database(tmp_path)
     database.path.parent.mkdir()

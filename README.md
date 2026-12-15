@@ -32,7 +32,7 @@ Restored AC Infinity credentials cannot be decrypted from the Windows DPAPI file
 
 ## M100 printer
 
-Compose configures a private CUPS queue for `smb://sunnyvale/M100` and includes Samba's `smbspool` backend. If `sunnyvale` does not resolve inside Docker, set `OPATEK_M100_URI` in `.env` to the server's LAN IP. A Linux PPD may be needed. The raw queue fallback is provisional and does not guarantee the shared Windows queue can render the submitted PDF. Review [the M100 setup notes](printer/README.md); do not call printing verified until a physical 40 × 30 mm label passes size, QR, orientation, offset, and queue-status checks.
+Set `OPATEK_M100_AUTH_FILE` to the absolute host path of the SMB authentication file to enable native M100 raster printing through the private CUPS queue. If `sunnyvale` does not resolve inside Docker, set `OPATEK_M100_URI` to the server's LAN IP and share name. Review [the M100 setup notes](printer/README.md); do not call printing verified until a physical 40 × 30 mm label passes size, QR, orientation, offset, and queue-status checks.
 
 ## Development checks
 

@@ -1,0 +1,202 @@
+diff --git a/backend/opatek/platform/printing.py b/backend/opatek/platform/printing.py
+--- a/backend/opatek/platform/printing.py
++++ b/backend/opatek/platform/printing.py
+@@ -6,8 +6,25 @@
+ from contextlib import contextmanager
+ from dataclasses import dataclass
+ from pathlib import Path
++from struct import pack
+ 
+-from PIL import Image
++from PIL import Image, ImageOps
++
++
++# Framing from a working M100 Windows spool capture. The GS v 0 raster
++# command carries the row width in bytes and height in dots.
++M100_PREFIX = bytes.fromhex('1f1135001f1123051b4e04061f110a')
++M100_RASTER = bytes.fromhex('1d763000')
++M100_SUFFIX = bytes.fromhex('1ff005001ff00300')
++
++
++def _m100_page(page):
++    width, height = page.size
++    row_bytes = (width + 7) // 8
++    if not (1 <= row_bytes <= 48 and 1 <= height <= 559):
++        raise PrintError('This stock exceeds the supported M100 raster dimensions.')
++    raster = ImageOps.invert(page.convert('L')).convert('1', dither=Image.Dither.NONE)
++    return M100_PREFIX + M100_RASTER + pack('<HH', row_bytes, height) + raster.tobytes() + M100_SUFFIX
+ 
+ 
+ class PrintError(OSError):
+@@ -52,17 +69,24 @@
+     if any(page.mode not in ('RGB', 'L', '1') for page in pages):
+         pages = [page.convert('RGB') for page in pages]
+     directory = Path(os.environ.get('TMPDIR', '/tmp'))
++    native = os.environ.get('OPATEK_M100_NATIVE', '') != ''
+     temporary = None
+     try:
+-        with tempfile.NamedTemporaryFile(prefix='opatek-label-', suffix='.pdf', dir=directory,
++        with tempfile.NamedTemporaryFile(prefix='opatek-label-', suffix='.prn' if native else '.pdf', dir=directory,
+                                          delete=False) as output:
+             temporary = Path(output.name)
+-        pages[0].save(temporary, format='PDF', resolution=geometry.dpi[0], save_all=True,
+-                      append_images=pages[1:])
+-        width_mm, height_mm = geometry.size_mm
+-        media = f'Custom.{width_mm:g}x{height_mm:g}mm'
+-        result = _run(['lp', '-d', queue, '-t', title[:120], '-n', '1', '-o', f'media={media}',
+-                       '-o', 'print-scaling=none', str(temporary)], timeout=45)
++            if native:
++                for page in pages:
++                    output.write(_m100_page(page))
++        if native:
++            options = ['-o', 'raw']
++        else:
++            pages[0].save(temporary, format='PDF', resolution=geometry.dpi[0], save_all=True,
++                          append_images=pages[1:])
++            width_mm, height_mm = geometry.size_mm
++            media = f'Custom.{width_mm:g}x{height_mm:g}mm'
++            options = ['-o', f'media={media}', '-o', 'print-scaling=none']
++        result = _run(['lp', '-d', queue, '-t', title[:120], '-n', '1', *options, str(temporary)], timeout=45)
+         match = re.search(r'request id is [^\s]+-(\d+)', result.stdout)
+         if not match:
+             raise PrintError('CUPS accepted no identifiable print job; check the queue before retrying.')
+diff --git a/printer/cupsd.conf b/printer/cupsd.conf
+--- a/printer/cupsd.conf
++++ b/printer/cupsd.conf
+@@ -3,6 +3,7 @@
+ ErrorLog stderr
+ PageLog /dev/null
+ Listen 0.0.0.0:631
++ServerAlias cups
+ Browsing No
+ WebInterface No
+ DefaultAuthType None
+diff --git a/printer/Dockerfile b/printer/Dockerfile
+--- a/printer/Dockerfile
++++ b/printer/Dockerfile
+@@ -4,6 +4,7 @@
+     && rm -rf /var/lib/apt/lists/*
+ COPY cupsd.conf /etc/cups/cupsd.conf
+ COPY entrypoint.sh /usr/local/bin/opatek-cups-entrypoint
+-RUN chmod 0755 /usr/local/bin/opatek-cups-entrypoint
++COPY m100smb /usr/lib/cups/backend/m100smb
++RUN chmod 0755 /usr/local/bin/opatek-cups-entrypoint && chmod 0700 /usr/lib/cups/backend/m100smb
+ EXPOSE 631
+ ENTRYPOINT ["/usr/local/bin/opatek-cups-entrypoint"]
+diff --git a/printer/entrypoint.sh b/printer/entrypoint.sh
+--- a/printer/entrypoint.sh
++++ b/printer/entrypoint.sh
+@@ -29,7 +29,17 @@
+ done
+ if [ "$ready" -ne 1 ]; then echo 'CUPS did not become ready.' >&2; exit 1; fi
+ 
+-if [ -r "$ppd" ]; then
++if [ -n "${OPATEK_M100_NATIVE:-}" ]; then
++  if [ ! -f /run/secrets/m100_auth ] || [ ! -r /run/secrets/m100_auth ]; then
++    echo 'The M100 SMB authentication file is missing or unreadable.' >&2
++    exit 1
++  fi
++  native_uri=m100smb://${queue_uri#smb://}
++  if ! lpadmin -p M100 -E -v "$native_uri" -m raw -o printer-error-policy=abort-job; then
++    echo 'Could not configure the native M100 CUPS queue.' >&2
++    exit 1
++  fi
++elif [ -r "$ppd" ]; then
+   if ! lpadmin -p M100 -E -v "$queue_uri" -P "$ppd" >/dev/null 2>&1; then
+     echo 'Could not configure the M100 CUPS queue. Check its SMB URI and Linux PPD.' >&2
+     exit 1
+diff --git a/compose.yaml b/compose.yaml
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -17,6 +17,7 @@
+       OPATEK_PUBLIC_ORIGIN: ${OPATEK_PUBLIC_ORIGIN:?Set the browser URL, e.g. http://192.168.1.25:8085}
+       OPATEK_ALLOWED_HOSTS: ${OPATEK_ALLOWED_HOSTS:?Set exact hostnames or IP addresses, comma-separated}
+       CUPS_SERVER: cups:631
++      OPATEK_M100_NATIVE: ${OPATEK_M100_AUTH_FILE:-}
+     volumes:
+       - opatek-data:/var/lib/opatek
+     secrets:
+@@ -45,7 +46,10 @@
+     restart: unless-stopped
+     environment:
+       OPATEK_M100_URI: ${OPATEK_M100_URI:-smb://sunnyvale/M100}
++      OPATEK_M100_NATIVE: ${OPATEK_M100_AUTH_FILE:-}
+       OPATEK_M100_PPD: ${OPATEK_M100_PPD:-/printer/M100.ppd}
++    secrets:
++      - m100_auth
+     volumes:
+       - cups-spool:/var/spool/cups
+       - ./printer:/printer:ro
+@@ -63,3 +67,5 @@
+ secrets:
+   ac_infinity_key:
+     file: ${OPATEK_AC_INFINITY_KEY_FILE:?Set OPATEK_AC_INFINITY_KEY_FILE to a 32-byte key file outside this repository}
++  m100_auth:
++    file: ${OPATEK_M100_AUTH_FILE:-/dev/null}
+diff --git a/printer/m100smb b/printer/m100smb
+new file mode 100644
+--- /dev/null
++++ b/printer/m100smb
+@@ -0,0 +1,34 @@
++#!/bin/sh
++# CUPS backend for printer-ready M100 jobs over authenticated SMB.
++set -eu
++
++if [ "$#" -eq 0 ]; then
++  printf '%s\n' 'network m100smb "Unknown" "Authenticated M100 SMB printer"'
++  exit 0
++fi
++case "${DEVICE_URI:-}" in
++  m100smb://*/*) share=//${DEVICE_URI#m100smb://} ;;
++  *) echo 'ERROR: Missing or invalid M100 SMB destination.' >&2; exit 5 ;;
++esac
++case "$share" in
++  *@*|*[[:space:]]*) echo 'ERROR: Invalid M100 SMB destination.' >&2; exit 5 ;;
++esac
++if [ "$#" -lt 5 ] || [ "$#" -gt 6 ]; then
++  echo 'ERROR: Unexpected CUPS job arguments.' >&2
++  exit 5
++fi
++
++umask 077
++work=$(mktemp -d /tmp/opatek-m100.XXXXXXXX)
++trap 'rm -f "$work/label.prn"; rmdir "$work"' EXIT
++trap 'exit 5' HUP INT TERM
++if [ "$#" -eq 6 ]; then
++  cp -- "$6" "$work/label.prn"
++else
++  cat > "$work/label.prn"
++fi
++
++if ! timeout 45 smbclient "$share" -A /run/secrets/m100_auth -c "print $work/label.prn" >&2; then
++  echo 'ERROR: SMB did not confirm the M100 job. Check the Windows queue before retrying.' >&2
++  exit 5
++fi
+diff --git a/printer/README.md b/printer/README.md
+--- a/printer/README.md
++++ b/printer/README.md
+@@ -1,7 +1,9 @@
+ # M100 Linux print queue
+ 
+-Compose runs CUPS in a private Docker service and installs Samba's `smbspool` backend. Its default queue URI is the existing `smb://sunnyvale/M100` share. The CUPS service has no published host port.
++For an M100 shared from Windows, set `OPATEK_M100_AUTH_FILE` to the absolute host path of a Samba authentication file. Use the `username`, `password`, and `domain` fields supported by `smbclient -A`. Keep the file outside the checkout, readable only by its owner. Set `OPATEK_M100_URI` if the default `smb://sunnyvale/M100` needs a different share or host address. Keep credentials out of the URI.
+ 
+-The queue starts in raw mode if `printer/M100.ppd` is absent. Raw mode is provisional: the Windows shared queue and printer need a compatible raster/command stream, so a successful CUPS submission alone does not prove a readable label. The installed Windows driver is QuYin M100; the manufacturer publishes a universal Linux driver, but its M100 profile and the SMB path still need physical validation. Do not claim printing is complete until a 40 × 30 mm test verifies dimensions, QR readability, orientation, offsets, and queue outcome.
++When the authentication file is configured, Opa TEK converts rendered labels to monochrome M100 raster jobs at 203 DPI and submits them to its private raw CUPS queue. The backend uses the mounted authentication file. The raster supports up to 384 dots across and 559 dots in the feed direction.
+ 
+-To use a Linux PPD, place the verified `M100.ppd` and any required filter files in this directory and configure the CUPS image with those files. Do not commit vendor driver binaries or printer credentials here. If `sunnyvale` does not resolve inside Docker, set `OPATEK_M100_URI` in the local `.env` file to an SMB URI using the server's LAN IP. Any required SMB authentication must be configured locally and kept out of Git and Opa TEK backups.
++A successful submission means CUPS queued the job. Verify a physical 40 × 30 mm label, including QR readability, orientation, offsets, and feed length.
++
++Deployments without an authentication file retain the generic CUPS PDF path. Supply a compatible Linux PPD/filter for that path. A raw queue alone does not convert PDF to M100 raster data.
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -32,7 +32,7 @@
+ 
+ ## M100 printer
+ 
+-Compose configures a private CUPS queue for `smb://sunnyvale/M100` and includes Samba's `smbspool` backend. If `sunnyvale` does not resolve inside Docker, set `OPATEK_M100_URI` in `.env` to the server's LAN IP. A Linux PPD may be needed. The raw queue fallback is provisional and does not guarantee the shared Windows queue can render the submitted PDF. Review [the M100 setup notes](printer/README.md); do not call printing verified until a physical 40 × 30 mm label passes size, QR, orientation, offset, and queue-status checks.
++Set `OPATEK_M100_AUTH_FILE` to the absolute host path of the SMB authentication file to enable native M100 raster printing through the private CUPS queue. If `sunnyvale` does not resolve inside Docker, set `OPATEK_M100_URI` to the server's LAN IP and share name. Review [the M100 setup notes](printer/README.md); do not call printing verified until a physical 40 × 30 mm label passes size, QR, orientation, offset, and queue-status checks.
+ 
+ ## Development checks
+ 

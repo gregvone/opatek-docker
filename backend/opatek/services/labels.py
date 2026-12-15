@@ -172,15 +172,20 @@ def label_pages(database, request, stock, origin):
         read = cultures.get_culture if kind == 'culture' else grows.get_container
         item = read(database, identifier)
         with database.engine.connect() as connection:
-            url = connection.execute(text('SELECT url FROM label_link WHERE record_id=:id'),
-                                     {'id': identifier}).scalar_one_or_none() or f'{origin}/r/{identifier}'
+            url = f'{origin}/r/{identifier}'
+            if request.purpose != 'direct':
+                url = connection.execute(text('SELECT url FROM label_link WHERE record_id=:id'),
+                                         {'id': identifier}).scalar_one_or_none() or url
             if request.previous_job:
                 previous = connection.execute(text('''
-                    SELECT p.png, j.stock FROM label_job_page p JOIN label_job j ON j.id=p.job_id
+                    SELECT p.png, j.stock, j.request FROM label_job_page p JOIN label_job j ON j.id=p.job_id
                     WHERE p.job_id=:job AND p.record_id=:record
                 '''), {'job': str(request.previous_job), 'record': identifier}).first()
                 if previous is None or Stock.model_validate_json(previous.stock) != stock:
                     raise StaleSetting('Load the original saved stock profile to reuse that layout.')
+                previous_origin = json.loads(previous.request).get('_qr_origin')
+                if previous_origin and url != f'{previous_origin}/r/{identifier}':
+                    raise StaleSetting('The saved label uses another Opa TEK URL. Use Print labels for the current address.')
                 pages.append((identifier, url, previous.png))
                 continue
             item['created_at'] = connection.execute(text('SELECT created_at FROM record WHERE id=:id'),
@@ -274,6 +279,9 @@ def print_labels(database, identifier, request, origin):
     pages = label_pages(database, request, stock, origin)
     if any(url != f'{origin}/r/{record_id}' for record_id, url, _ in pages):
         raise StaleSetting('An existing label uses another Opa TEK URL. Restore that URL before reprinting this record.')
+    if request.purpose == 'direct':
+        payload['_qr_origin'] = origin
+    receipt_request = json.dumps(payload, sort_keys=True, separators=(',', ':'))
     if request.preview_hash and request.preview_hash != layout_hash(stock, pages):
         raise StaleSetting('The label layout changed. Preview again before printing.')
     with database.write() as connection:
@@ -285,7 +293,7 @@ def print_labels(database, identifier, request, origin):
                 raise KeyError('Saved physical record not found.')
             last = connection.execute(text('SELECT url FROM label_link WHERE record_id=:id'),
                                       {'id': record_id}).scalar_one_or_none()
-            if last and last != url:
+            if request.purpose != 'direct' and last and last != url:
                 raise StaleSetting('The permanent label URL changed. Preview the record again.')
             if request.purpose == 'initial' and connection.execute(text('''
                 SELECT 1 FROM label_job_page p JOIN label_job j ON j.id=p.job_id
@@ -296,7 +304,7 @@ def print_labels(database, identifier, request, origin):
             INSERT INTO label_job (id, request, stock, template_version, state, created_at, updated_at,
                                    request_fingerprint, original_page_count)
             VALUES (:id, :request, :stock, :version, 'submitting', :now, :now, :fingerprint, :page_count)
-        '''), {'id': job_id, 'request': signature, 'stock': stock.model_dump_json(),
+        '''), {'id': job_id, 'request': receipt_request, 'stock': stock.model_dump_json(),
                'version': TEMPLATE_VERSION, 'now': stamp(), 'fingerprint': fingerprint,
                'page_count': len(pages) * request.copies})
         for sequence, (record_id, url, png) in enumerate(pages):

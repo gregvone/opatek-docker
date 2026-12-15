@@ -1,0 +1,173 @@
+.settings-content.lineage-workspace {
+  max-width: none;
+  padding: clamp(10px, 2vw, 22px);
+}
+
+.lineage-workspace > .form-grid { margin-bottom: 18px; }
+.lineage-content { min-width: 0; }
+.lineage-title, .lineage-selection, .lineage-graph-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.lineage-title h2 { font-size: clamp(17px, 2vw, 23px); line-height: 1.25; }
+.lineage-content .lineage-title p { margin: 5px 0 0; }
+.lineage-content .lineage-selection { margin-block: 8px; }
+.lineage-content .lineage-key { margin: 0; }
+.lineage-content .lineage-controls { gap: 7px; }
+.lineage-content .lineage-controls + p.muted { margin-block: 6px; }
+
+.lineage-graph {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: radial-gradient(ellipse at 50% 45%, var(--control), var(--bg) 78%);
+}
+
+.lineage-graph:fullscreen {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+.lineage-graph-toolbar { padding: 8px 12px; border-bottom: 1px solid var(--divider); }
+.lineage-view-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lineage-view-options select, .lineage-view-options button {
+  min-height: 34px;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.lineage-view-options button:hover { background: var(--control-hover); }
+.lineage-diagram { overflow: auto; max-height: 480px; background: transparent; }
+.lineage-diagram:focus-visible { outline-offset: -4px; }
+.lineage-graph:fullscreen .lineage-diagram { flex: 1; max-height: none; }
+.lineage-graph-size { position: relative; margin-inline: auto; overflow: hidden; }
+.lineage-graph-layout { position: absolute; top: 0; left: 0; transform-origin: top left; }
+.lineage-graph-layout svg { display: block; pointer-events: none; position: absolute; }
+.lineage-edge { fill: none; stroke: var(--moss); stroke-width: 2.2; stroke-linejoin: round; }
+.lineage-edge.possible { stroke: var(--amber); stroke-dasharray: 5 4; }
+.lineage-arrow.confirmed { fill: var(--moss); }
+.lineage-arrow.possible { fill: var(--amber); }
+
+.lineage-layer {
+  position: absolute;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 154px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: linear-gradient(var(--panel-heading), var(--panel));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.lineage-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--text);
+  background: linear-gradient(var(--panel-raised), var(--panel));
+  box-shadow: 0 3px 8px #0008;
+  text-align: center;
+}
+
+.lineage-node:hover { background: var(--row-hover); border-color: var(--moss); }
+.lineage-node.focused {
+  background: linear-gradient(var(--control-hover), var(--control));
+  border: 2px solid var(--moss);
+  box-shadow: 0 0 13px #8bb2ff53;
+}
+
+.lineage-picture { display: block; object-fit: contain; background: var(--input); }
+.lineage-picture.attached { object-fit: cover; }
+.lineage-node .lineage-picture { width: 100%; height: 74px; flex: 0 0 74px; border-radius: 7px; }
+.lineage-node strong { font-size: 14px; line-height: 1.05; font-weight: 700; }
+.lineage-node-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 600;
+}
+
+.lineage-node-state, .lineage-stage, .lineage-certainty {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.lineage-node-state { font-size: 9px; line-height: 12px; }
+.lineage-node time { margin-top: auto; font-size: 10px; color: var(--muted); line-height: 13px; }
+.lineage-node time::before { content: '\25ab'; margin-right: 4px; }
+.lineage-content .lineage-tabs { margin-top: 10px; }
+.lineage-tab-list { display: flex; flex-wrap: wrap; gap: 3px; }
+.lineage-tab-list button {
+  background: linear-gradient(var(--panel-raised), var(--panel));
+  border: 1px solid var(--border);
+  border-radius: 9px 9px 0 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.lineage-tab-list button:hover { border-color: var(--moss); }
+.lineage-tab-list [aria-selected='true'] {
+  background: linear-gradient(var(--forest), var(--control));
+  border-color: var(--moss);
+  box-shadow: inset 0 2px #8bb2ff36;
+}
+
+.lineage-tabs [role='tabpanel'] {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0 8px 8px 8px;
+}
+
+.lineage-table { max-height: 390px; }
+.lineage-table th { background: var(--panel-heading); color: var(--text); font-size: 11px; text-transform: uppercase; padding: 8px 11px; }
+.lineage-table td { font-size: 12px; padding: 5px 11px; }
+.lineage-table tr:nth-child(even) { background: #ffffff06; }
+.lineage-event { display: inline-flex; align-items: center; gap: 8px; }
+.lineage-event .lineage-picture { width: 26px; height: 23px; flex: 0 0 26px; border-radius: 4px; }
+.lineage-timeline-date { white-space: nowrap; }
+.lineage-timeline-date::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px;
+  vertical-align: 2px; border-radius: 50%; background: var(--moss); }
+.lineage-stage[data-material='liquid'] { background: var(--control-hover); }
+.lineage-stage[data-material='spawn'] { background: var(--panel-heading); }
+.lineage-stage[data-material='container'] { background: var(--warning-surface); }
+.lineage-certainty.possible { background: var(--warning-surface); }
+
+.lineage-tab-note, .lineage-notes, .lineage-metrics { padding: 12px; margin: 0; }
+.lineage-notes { list-style: none; }
+.lineage-notes li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--divider); }
+.lineage-content .lineage-notes p { margin: 3px 0 0; }
+.lineage-metrics { display: flex; flex-wrap: wrap; gap: 8px; }
+.lineage-metrics div { flex: 1 1 116px; padding: 8px 10px; background: var(--panel-raised); border-radius: 6px; }
+.lineage-metrics dd { margin: 3px 0 0; color: var(--moss); font-size: 20px; }
+
+.lineage-selection-links { display: flex; flex-wrap: wrap; gap: 8px; }

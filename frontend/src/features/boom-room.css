@@ -1,0 +1,31 @@
+.room-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  margin-block: 1rem 1.5rem;
+}
+
+.room-charts figure {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1rem;
+  margin: 0;
+}
+
+.room-charts svg {
+  background: var(--input);
+  color: var(--moss);
+  display: block;
+  height: 7.5rem;
+  margin-block: .75rem;
+  width: 100%;
+}
+
+.room-charts svg.room-state-chart {
+  height: 1.25rem;
+  margin-top: .25rem;
+}
+
+.room-current {
+  margin-block: 1rem;
+}

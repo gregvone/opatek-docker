@@ -1,0 +1,70 @@
+.status-choices { min-width: 0; }
+.status-choices-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.culture-action .status-choices { margin-bottom: 14px; }
+.culture-controls .status-choices { flex: 1 0 100%; }
+.status-tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.status-choice { position: relative; min-width: 0; cursor: pointer; }
+.status-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.status-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+.status-choice input:checked + .status-tile,
+.status-tile[aria-pressed="true"] {
+  background: var(--forest);
+  border-color: var(--moss);
+  box-shadow: inset 0 -2px var(--moss);
+}
+.status-choice input:focus-visible + .status-tile {
+  outline: 3px solid var(--moss);
+  outline-offset: 2px;
+}
+.status-choice input:disabled { cursor: default; }
+.status-choice input:disabled + .status-tile { opacity: 0.65; }
+.status-choice input:not(:disabled):hover + .status-tile,
+.status-tile:not(:disabled):hover { border-color: var(--moss); }
+.status-image {
+  display: block;
+  inline-size: 36px;
+  block-size: 36px;
+  flex: 0 0 36px;
+  border-radius: 4px;
+  background: url('../assets/status-photos.png') no-repeat;
+  background-size: 400% 300%;
+}
+.status-image[data-status="registered"] { background-position: 0 0; }
+.status-image[data-status="growing"], .status-image[data-status="testing"] { background-position: 33.3333% 0; }
+.status-image[data-status="ready"] { background-position: 66.6667% 0; }
+.status-image[data-status="pinning"] { background-position: 100% 0; }
+.status-image[data-status="fruiting"] { background-position: 0 50%; }
+.status-image[data-status="completed"] { background-position: 33.3333% 50%; }
+.status-image[data-status="discarded"] { background-position: 66.6667% 50%; }
+.status-image[data-status="consumed"] { background-position: 100% 50%; }
+.status-image:is([data-status="saved"], [data-status="stored"]) { background-position: 0 100%; }
+.status-image[data-status="available"] { background-position: 33.3333% 100%; }
+.status-image[data-status="all"] { background-position: 66.6667% 100%; }
+.status-image[data-status="open"] { background-position: 100% 100%; }

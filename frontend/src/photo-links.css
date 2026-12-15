@@ -1,0 +1,38 @@
+.lab-photo.reference-book { --lab-photo: url('./assets/sidebar-reference-book.webp'); }
+.lab-photo.inventory { --lab-photo: url('./assets/lab-workbench.webp'); }
+.skip-link.icon-link { width: 48px; min-height: 48px; padding: 4px; }
+
+.photo-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  min-height: 36px;
+  padding: 3px;
+}
+.photo-button-image {
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+}
+
+.lab-photo[data-photo="observation"], .lab-photo[data-photo="snooze"], .lab-photo[data-photo="dismiss"],
+.lab-photo[data-photo="mark-ready"], .lab-photo[data-photo="keep-growing"], .lab-photo[data-photo="camera"],
+.lab-photo[data-photo="settings"], .lab-photo[data-photo="conditions"], .lab-photo[data-photo="export"],
+.lab-photo[data-photo="lineage"], .lab-photo[data-photo="receive"], .lab-photo[data-photo="attention"],
+.lab-photo[data-photo="records"] {
+  background-image: url('./assets/link-photos.png');
+  background-size: 400% 300%;
+  background-position: var(--photo-position);
+}
+.lab-photo[data-photo="observation"] { --photo-position: 0 0; }
+.lab-photo[data-photo="snooze"] { --photo-position: 33.3333% 0; }
+.lab-photo[data-photo="dismiss"] { --photo-position: 66.6667% 0; }
+.lab-photo[data-photo="mark-ready"] { --photo-position: 100% 0; }
+.lab-photo[data-photo="keep-growing"] { --photo-position: 0 50%; }
+.lab-photo[data-photo="camera"] { --photo-position: 33.3333% 50%; }
+.lab-photo[data-photo="settings"] { --photo-position: 66.6667% 50%; }
+.lab-photo[data-photo="conditions"] { --photo-position: 100% 50%; }
+.lab-photo:is([data-photo="export"], [data-photo="records"]) { --photo-position: 0 100%; }
+.lab-photo[data-photo="lineage"] { --photo-position: 33.3333% 100%; }
+.lab-photo[data-photo="receive"] { --photo-position: 66.6667% 100%; }
+.lab-photo[data-photo="attention"] { --photo-position: 100% 100%; }

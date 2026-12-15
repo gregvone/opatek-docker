@@ -6,8 +6,25 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from struct import pack
 
-from PIL import Image
+from PIL import Image, ImageOps
+
+
+# Framing from a working M100 Windows spool capture. The GS v 0 raster
+# command carries the row width in bytes and height in dots.
+M100_PREFIX = bytes.fromhex('1f1135001f1123051b4e04061f110a')
+M100_RASTER = bytes.fromhex('1d763000')
+M100_SUFFIX = bytes.fromhex('1ff005001ff00300')
+
+
+def _m100_page(page):
+    width, height = page.size
+    row_bytes = (width + 7) // 8
+    if not (1 <= row_bytes <= 48 and 1 <= height <= 559):
+        raise PrintError('This stock exceeds the supported M100 raster dimensions.')
+    raster = ImageOps.invert(page.convert('L')).convert('1', dither=Image.Dither.NONE)
+    return M100_PREFIX + M100_RASTER + pack('<HH', row_bytes, height) + raster.tobytes() + M100_SUFFIX
 
 
 class PrintError(OSError):
@@ -52,17 +69,24 @@ def submit_pages(queue, geometry, title, pages, on_start):
     if any(page.mode not in ('RGB', 'L', '1') for page in pages):
         pages = [page.convert('RGB') for page in pages]
     directory = Path(os.environ.get('TMPDIR', '/tmp'))
+    native = os.environ.get('OPATEK_M100_NATIVE', '') != ''
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(prefix='opatek-label-', suffix='.pdf', dir=directory,
+        with tempfile.NamedTemporaryFile(prefix='opatek-label-', suffix='.prn' if native else '.pdf', dir=directory,
                                          delete=False) as output:
             temporary = Path(output.name)
-        pages[0].save(temporary, format='PDF', resolution=geometry.dpi[0], save_all=True,
-                      append_images=pages[1:])
-        width_mm, height_mm = geometry.size_mm
-        media = f'Custom.{width_mm:g}x{height_mm:g}mm'
-        result = _run(['lp', '-d', queue, '-t', title[:120], '-n', '1', '-o', f'media={media}',
-                       '-o', 'print-scaling=none', str(temporary)], timeout=45)
+            if native:
+                for page in pages:
+                    output.write(_m100_page(page))
+        if native:
+            options = ['-o', 'raw']
+        else:
+            pages[0].save(temporary, format='PDF', resolution=geometry.dpi[0], save_all=True,
+                          append_images=pages[1:])
+            width_mm, height_mm = geometry.size_mm
+            media = f'Custom.{width_mm:g}x{height_mm:g}mm'
+            options = ['-o', f'media={media}', '-o', 'print-scaling=none']
+        result = _run(['lp', '-d', queue, '-t', title[:120], '-n', '1', *options, str(temporary)], timeout=45)
         match = re.search(r'request id is [^\s]+-(\d+)', result.stdout)
         if not match:
             raise PrintError('CUPS accepted no identifiable print job; check the queue before retrying.')

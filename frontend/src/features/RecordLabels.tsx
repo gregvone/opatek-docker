@@ -1,6 +1,7 @@
 import { newRequestId } from '../browser';
 import { useEffect, useRef, useState } from 'react';
 import { message, request } from './client';
+import { PhotoArtwork } from '../IconLink';
 
 type Intent = { record_ids: string[]; copies: number; purpose: 'initial' | 'extra' | 'replacement' | 'direct'; reason: string; previous_job: string | null };
 type Stock = { width: number; height: number; orientation: 'portrait' | 'landscape'; margin: number; offset_x: number; offset_y: number };
@@ -72,11 +73,11 @@ export async function printAfterSave(ids: string[], operation: string) {
   catch { /* Saved records and server-side job history remain available. */ }
 }
 
-export function RecordLabels({ ids }: { ids: string[] }) {
-  return ids.length ? <LabelPrintControl key={ids.join(',')} ids={ids} /> : null;
+export function RecordLabels({ ids, graphic = false }: { ids: string[]; graphic?: boolean }) {
+  return ids.length ? <LabelPrintControl key={ids.join(',')} ids={ids} graphic={graphic} /> : null;
 }
 
-function LabelPrintControl({ ids }: { ids: string[] }) {
+function LabelPrintControl({ ids, graphic }: { ids: string[]; graphic: boolean }) {
   const [pending, setPending] = useState(() => findAttempt(ids));
   const [receipt, setReceipt] = useState<Job | null>();
   const [notice, setNotice] = useState(() => {
@@ -143,8 +144,8 @@ function LabelPrintControl({ ids }: { ids: string[] }) {
   }
 
   return <section className="culture-action" aria-label="Record labels">
-    <button type="button" className="secondary" disabled={busy || Boolean(pending)} onClick={() => void send()}>
-      Print labels
+    <button type="button" className={graphic ? "secondary record-action-button" : "secondary"} disabled={busy || Boolean(pending)} onClick={() => void send()}>
+      {graphic && <PhotoArtwork photo="records" className="record-action-art" />}Print labels
     </button>
     {notice && <p role="status">{notice}</p>}
     {pending && <div className="form-actions">

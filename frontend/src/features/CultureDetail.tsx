@@ -6,7 +6,8 @@ import { cultureRoute, cultureTypes, liquidRoute, lifecycleLabels, materialLabel
 import { message, request } from './client';
 import { LineagePanel } from './Lineage';
 import { eligibleCreationSource } from './LineageSources';
-import { IconLink, PhotoArtwork } from '../IconLink';
+import { IconLink } from '../IconLink';
+import { RecordAction, RecordLink, RecordDialog, RecordMetrics, RecordCover, RelatedRecords, LatestObservation, recordAge, type Metric } from './RecordDetailLayout';
 import { recordPhoto } from '../linkPhotos';
 import { StatusChoices } from './StatusChoices';
 
@@ -54,7 +55,7 @@ type Detail = Culture & {
     plates: TestPlate[];
   } | null;
 };
-const views = ['Overview', 'Observations', 'Photos', 'Lineage', 'History', 'Reminders'] as const;
+const views = ['Overview', 'Observations', 'Photos', 'Lineage', 'History', 'Reminders', 'Contamination'] as const;
 const photoPath = (id: string) => '/api/v1/culture-photos/' + id;
 
 export function PhotoThumbnail({ id, alt, originalLabel }: { id: string; alt: string; originalLabel?: string }) {
@@ -93,20 +94,15 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
   const [observationId, setObservationId] = useState(() => newRequestId());
   const [photoId, setPhotoId] = useState(() => newRequestId());
   const [usageId, setUsageId] = useState(() => newRequestId());
+  const [action, setAction] = useState<'observation' | 'photo' | 'volume' | 'usage' | 'status' | 'archive' | 'create' | null>(logObservation ? 'observation' : null);
   const [materialAction, setMaterialAction] = useState<'test' | 'discard' | 'delete' | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const observationDate = useRef<HTMLInputElement>(null);
-  const focusObservation = useRef(false);
   const base = 'cultures/' + id;
 
   useEffect(() => { title.current?.focus(); }, []);
   const canLogObservation = Boolean(detail && !detail.archived_at);
-  useEffect(() => {
-    if (view === 'Observations' && canLogObservation && (logObservation || focusObservation.current)) {
-      observationDate.current?.focus();
-      focusObservation.current = false;
-    }
-  }, [logObservation, canLogObservation, view]);
+  useEffect(() => { if (detail?.archived_at && action === 'observation') setAction(null); }, [detail?.archived_at, action]);
   useEffect(() => {
     const controller = new AbortController();
     setError('');
@@ -128,6 +124,7 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
       setDetail(saved);
       onChanged(saved);
       setNotice(success);
+      setAction(null);
       return true;
     } catch (error) {
       setError(message(error));
@@ -189,37 +186,40 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
     && !detail.archived_at && !detail.review_required;
   const canDelete = detail?.culture_type === 'agar' || (detail?.culture_type === 'liquid'
     && ['jar', 'syringe'].includes(detail.form.toLowerCase()));
-  const cover = detail?.photos.find(photo => photo.id === detail.cover_id) ?? detail?.photos[0];
-  const photoDate = (photo: Photo) => detail?.observations.find(item => item.id === photo.observation_id)?.observed_on
-    ?? photo.imported_at.slice(0, 10);
 
-  return <section className="panel culture-overview-panel">
-    <div className="panel-heading record-hero">
-      <div>
-        <h2 ref={title} tabIndex={-1}>{detail ? detail.strain_name || detail.name : 'Culture details'}</h2>
-        {detail && <p className="record-hero-meta">
-          <span>{detail.code} · {detail.name}</span>
-          <span className="dashboard-state">{detail.test_locked && detail.lifecycle === 'ready'
-            ? 'Test syringe · Awaiting release' : lifecycleLabels[detail.lifecycle]}</span>
-        </p>}
-      </div>
-      <div className="record-hero-actions">
-        {canTest && <button disabled={pending} onClick={() => setMaterialAction('test')}>{detail.needs_retest ? 'Retest' : 'Test'}</button>}
-        {canLogObservation && <button disabled={pending} onClick={() => {
-          if (view === 'Observations') observationDate.current?.focus();
-          else { focusObservation.current = true; setView('Observations'); }
-        }}>Log observation</button>}
-        {canLogObservation && <button className="secondary" disabled={pending} onClick={() => setView('Photos')}>Add photo</button>}
-        <button className="secondary" disabled={pending} onClick={onClose}>Close details</button>
-      </div>
+  const canVolume = !!detail && detail.culture_type === 'liquid' && !detail.archived_at
+    && (!detail.syringe_content || (detail.lifecycle === 'ready' && detail.remaining_ml === null));
+  const canUsage = !!detail?.syringe_content && !detail.archived_at && detail.lifecycle === 'ready'
+    && !detail.test_locked && !detail.review_required && detail.remaining_ml !== null && detail.remaining_ml > 0;
+  const metrics: Metric[] = detail ? [
+    { label: 'Age', value: recordAge(detail.acquired_on), photo: 'records' },
+    ...(detail.culture_type === 'liquid' ? [{
+      label: 'Remaining', value: detail.remaining_ml === null ? 'Unmeasured' : detail.remaining_ml + (detail.capacity_ml != null ? ' / ' + detail.capacity_ml : '') + ' mL', photo: 'liquid' as const,
+      progress: detail.remaining_ml != null && detail.capacity_ml ? detail.remaining_ml / detail.capacity_ml * 100 : undefined
+    }] : [{label:'Observed progress', value: detail.observations[0]?.observed_percent != null ? detail.observations[0].observed_percent + '%' : 'Not recorded', photo:'observation' as const, progress:detail.observations[0]?.observed_percent ?? undefined}]),
+    { label: 'Last observation', value: detail.observations[0]?.observed_on ?? detail.last_observed_on ?? 'Not recorded', photo: 'observation' },
+    ...(detail.is_test_plate ? [{label: 'Test result', value: detail.test_result === 'pass' ? 'Passed' : detail.test_result === 'fail' ? 'Failed' : 'Pending', photo:'plate' as const}]
+      : detail.syringe_content ? [{label:'Release', value:detail.test_locked ? 'Awaiting release' : lifecycleLabels[detail.lifecycle], photo:'syringes' as const}]
+      : detail.culture_type === 'liquid' ? [{label:'Tests', value:detail.jar_tests?.[0]?.outcome ? jarTestOutcomes[detail.jar_tests[0].outcome] : detail.jar_tests?.length ? 'In progress' : 'Not recorded', photo:'plate' as const}]
+      : [{label:'Location', value:detail.location || 'Unspecified', photo:'records' as const}])
+  ] : [];
+  const openAction = (value: typeof action) => { setError(''); setAction(value); };
+  return <section className="panel record-detail culture-overview-panel">
+    <div className="panel-heading record-header">
+      <RecordAction label="Back to records" photo="records" onClick={onClose} disabled={pending} />
+      <h2 ref={title} tabIndex={-1}>{detail ? (detail.strain_name || detail.name) + ' · ' + detail.code : 'Culture details'}</h2>
+      {detail && <div className="record-status"><span className="badge" data-state={detail.test_locked ? 'testing' : detail.lifecycle}>{detail.test_locked && detail.lifecycle === 'ready' ? 'Test syringe · Awaiting release' : lifecycleLabels[detail.lifecycle]}</span>
+        {detail.archived_at && <span className="badge neutral">Archived</span>}
+        {detail.syringe_content && detail.remaining_ml === 0 && <span className="badge neutral">Empty</span>}
+        {!!detail.review_required && <span className="badge">Needs review</span>}</div>}
     </div>
-    {error && <div className="notice error" role="alert"><p>{error}</p>
+    {error && (!action || !detail) && <div className="notice error" role="alert"><p>{error}</p>
       <button className="secondary" disabled={pending} onClick={() => setAttempt(value => value + 1)}>Reload culture details</button>
     </div>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {!detail && !error && <p className="feature-message" role="status">Loading details…</p>}
     {detail && <>
-      <ContaminationReport id={detail.id} code={detail.code} photos={detail.photos} />
+
       {materialAction === 'test' && <StartCultureTest<Detail> jar={detail} retest={!!detail.needs_retest} close={() => setMaterialAction(null)} saved={result => {
         setDetail(result.source); onChanged(result.source); onRefreshList(); setMaterialAction(null);
         setView('Overview');
@@ -237,117 +237,39 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
         close={() => setMaterialAction(null)} saved={result => onDeleted(detail.id, result.media_cleanup_pending)} />}
       {!!detail.review_required && <p className="notice" role="status">Source discarded. Review this item in Needs Attention before use.</p>}
       {!!detail.deleted_source_count && <p className="muted">{detail.deleted_source_count === 1 ? 'Source deleted.' : `${detail.deleted_source_count} sources deleted.`}</p>}
-      <RecordLabels ids={[detail.id]} />
-      {(detail.archived_at || (detail.syringe_content && detail.remaining_ml === 0) || !!eligibleDestinations.length) && <div className="feature-toolbar record-secondary-actions">
-        {detail.archived_at && <span className="badge neutral">Archived</span>}
-        {detail.syringe_content && detail.remaining_ml === 0 && <span className="badge neutral">Empty</span>}
-        {!!eligibleDestinations.length && <details>
-          <summary>Create From This</summary>
-          <ul className="form-actions creation-destinations">
-            {eligibleDestinations.map(option => <li key={option.key}><IconLink
-              href={option.route + '?create=' + (option.key === 'container' ? 'container' : 'from')
-                + '&source=' + encodeURIComponent(detail.id)} label={option.label} photo={option.photo} /></li>)}
-            {detail.culture_type === 'agar' && eligibleCreationSource(detail, 'agar') && <li>
-              <button className="secondary" disabled={pending} onClick={() => onCreate(detail)}>Register with multiple sources</button>
-            </li>}
-          </ul>
-        </details>}
-      </div>}
+
+      <div className="record-action-bar" aria-label="Record actions">
+        {canLogObservation && <><RecordAction label="Log observation" photo="observation" primary disabled={pending} onClick={() => openAction('observation')} />
+          <RecordAction label="Add photo" photo="camera" disabled={pending} onClick={() => openAction('photo')} /></>}
+        {canTest && <RecordAction label={detail.needs_retest ? 'Retest' : 'Test'} photo="plate" disabled={pending} onClick={() => setMaterialAction('test')} />}
+        {!!eligibleDestinations.length && <RecordAction label="Create from this" photo="lineage" disabled={pending} onClick={() => openAction('create')} />}
+        {!!detail.next_states.length && <RecordAction label="Change status" photo="mark-ready" disabled={pending} onClick={() => openAction('status')} />}
+        {canVolume && <RecordAction label="Measure volume" photo="liquid" disabled={pending} onClick={() => openAction('volume')} />}
+        {canUsage && <RecordAction label="Record usage" photo="syringes" disabled={pending} onClick={() => openAction('usage')} />}
+        <RecordLabels ids={[detail.id]} graphic />
+        <RecordAction label="Contamination" photo="attention" disabled={pending} onClick={() => setView('Contamination')} />
+        <details className="record-more"><summary>More actions</summary><div>
+          <RecordAction label={detail.archived_at ? 'Restore visibility' : 'Archive record'} photo="records" disabled={pending} onClick={() => openAction('archive')} />
+          {detail.can_discard && !detail.next_states.includes('discarded') && <RecordAction label="Discard" photo="dismiss" disabled={pending} onClick={() => setMaterialAction('discard')} />}
+          {canDelete && <RecordAction label="Delete permanently" photo="dismiss" disabled={pending} onClick={() => setMaterialAction('delete')} />}
+        </div></details>
+      </div>
       <div className="tabs" aria-label="Culture details views">{views.filter(value => value !== 'Reminders' || !detail.syringe_content).map(value =>
         <button key={value} className={view === value ? 'selected' : ''} aria-pressed={view === value}
           disabled={pending} onClick={() => setView(value)}>{value}</button>)}</div>
+
       <div className="settings-content record-content">
         {view === 'Overview' && <>
-          {!!detail.jar_tests?.length && <div className="culture-action">
-            <h3>Agar contamination tests</h3>
-            {detail.jar_tests.map(test => <details key={test.id} open={test.outcome == null}>
-              <summary>{new Date(test.recorded_at).toLocaleString()}
-                {test.failed_at ? ` · ${test.failed_plate_count} of ${test.plate_count} plates failed` : ''}
-                {' · '}{test.outcome ? jarTestOutcomes[test.outcome]
-                  : detail.needs_retest ? 'Needs retest' : 'In progress'}</summary>
-              <ul>{test.plates.map(plate => <li key={plate.id}>
-                <a href={'#/cultures?record=' + plate.id}>{plate.code} · Test plate</a>
-                {' · '}{testPlateStatus(plate)}
-              </li>)}</ul>
-              {test.plates.length < test.plate_count && <p>A test plate was deleted.</p>}
-            </details>)}
-          </div>}
-          {!!detail.test_syringes?.length && <div className="culture-action">
-            <h3>Contamination tests</h3>
-            <ul>{detail.test_syringes.map(syringe => <li key={syringe.id}>
-              <a href={'#/cultures?record=' + syringe.id}>{syringe.code} · Test syringe</a>
-              {' · '}{syringe.released_at ? 'Released' : 'Awaiting release'}
-            </li>)}</ul>
-          </div>}
-          {!!detail.is_test_plate && <div className="culture-action">
-            <h3>Contamination test plate</h3>
-            <p>Result: {detail.test_result === 'pass' ? 'Pass' : detail.test_result === 'fail' ? 'Fail' : 'Pending'}</p>
-            {detail.test_source_jar_id && <p><a href={'#/cultures?record=' + detail.test_source_jar_id}>Open source jar</a></p>}
-            <div className="form-actions">
-              {detail.test_result_editable && (['pass', 'fail'] as const).map(result => <button key={result} className="secondary"
-                disabled={pending || detail.test_result === result} onClick={() => void mutate('/test-result', 'PUT', 'Test result saved.', {
-                  revision: detail.revision, confirmed: true, result,
-                }).then(changed => { if (changed) onRefreshList(); })}>{result === 'pass' ? 'Mark Pass' : 'Mark Fail'}</button>)}
-              {eligibleCreationSource(detail, 'agar') && <IconLink
-                href={cultureRoute('agar') + '?create=from&source=' + detail.id}
-                label="Create normal agar plate" photo="plate" caption />}
-            </div>
-          </div>}
-          {detail.test_batch && <div className="culture-action">
-            <h3>Test syringe</h3>
-            <p>{detail.test_batch.released_at ? 'Released for use.' : 'All test plates must pass before you can release this syringe.'}</p>
-            <ul>{detail.test_batch.plates.map(plate => <li key={plate.id}>
-              <a href={'#/cultures?record=' + plate.id}>{plate.code} · Test plate</a>{' · '}
-              {testPlateStatus(plate)}
-            </li>)}</ul>
-            {detail.test_batch.plates.length < detail.test_batch.plate_count && <p>A test plate was deleted.</p>}
-            {!detail.test_batch.released_at && <button disabled={pending || !detail.test_batch.can_release}
-              onClick={() => void mutate('/release-test-syringe', 'POST', 'Syringe released for use.', {
-                revision: detail.revision, confirmed: true,
-              })}>Release for use</button>}
-          </div>}
-          <div className="record-overview-grid">
-            <div className="record-overview-photos">
-              {cover ? <>
-                <PhotoThumbnail key={cover.id} id={cover.id} alt={'Lab cover photo of ' + detail.code}
-                  originalLabel="Open original cover photo" />
-                {detail.photos.length > 1 && <ul className="record-photo-strip" aria-label="Recent record photos">
-                  {detail.photos.slice(0, 4).map(photo => <li key={photo.id}>
-                    <PhotoThumbnail id={photo.id} alt={'Lab photo of ' + detail.code + ' from ' + photoDate(photo)}
-                      originalLabel={'Open original photo from ' + photoDate(photo)} />
-                    <time dateTime={photoDate(photo)}>{photoDate(photo)}</time>
-                  </li>)}
-                </ul>}
-              </> : <div className="record-cover-empty">
-                <PhotoArtwork photo={recordPhoto(detail)} className="record-photo-fallback" />
-                <p>No lab photos attached.</p>
-                <button className="secondary" onClick={() => setView('Photos')}>Open photos</button>
-              </div>}
-            </div>
-            <div className="record-overview-summary">
-              <h3>Record details</h3>
-              <dl className="culture-details">
-                <dt>Record name</dt><dd>{detail.name}</dd>
-                <dt>Last observation</dt><dd>{detail.observations[0]?.observed_on ?? 'None recorded'}</dd>
-                <dt>Type</dt><dd>{cultureTypes[detail.culture_type]}</dd>
-              </dl>
-              <h3>Recent observations</h3>
-              {detail.observations.length ? <ul className="record-observation-list">
-                {detail.observations.slice(0, 3).map(observation =>
-                  <li key={observation.id}><time dateTime={observation.observed_on}>{observation.observed_on}</time>
-                    {observation.note && <span>{observation.note}</span>}</li>)}
-              </ul> : <p>No observations recorded yet.</p>}
-            </div>
-          </div>
+          <div className="record-overview">
+            <RecordCover photos={detail.photos} coverId={detail.cover_id} code={detail.code} fallback={recordPhoto(detail)} onPhotos={() => setView('Photos')} />
+            <div className="record-detail-facts">
+              <RecordMetrics metrics={metrics} />
           <dl className="culture-details">
-            <dt>Strain</dt><dd><IconLink href={'#/collection?strain=' + detail.strain_id} label={detail.strain_name} photo="reference-book" caption /></dd>
+            <dt>Record name</dt><dd>{detail.name}</dd><dt>Strain</dt><dd>{detail.strain_name}</dd>
             <dt>Type and form</dt><dd>{detail.syringe_content ? materialLabel(detail) : cultureTypes[detail.culture_type] + ' · ' + detail.form}</dd>
             <dt>Acquired on</dt><dd>{detail.acquired_on}</dd>
-            {detail.recipe_id && (detail.culture_type === 'agar' || detail.culture_type === 'liquid' || detail.culture_type === 'spawn') &&
-              <><dt>{recipeCategories[detail.culture_type]}</dt><dd><IconLink
-                href={recipeLink(detail.culture_type, detail.recipe_id)} label={detail.recipe_name ?? 'Open recipe'} photo="recipe-book" caption /></dd></>}
-            {detail.flush_container_id && <><dt>Collected from</dt><dd><IconLink
-              href={'#/grows?container=' + detail.flush_container_id} label={(detail.flush_container_code) + " · Flush " + (detail.flush_sequence)} photo="fruiting" caption /></dd></>}
+            {detail.flush_container_id && <><dt>Collected from</dt><dd><RecordLink
+              href={'#/grows?container=' + detail.flush_container_id} label={(detail.flush_container_code) + " · Flush " + (detail.flush_sequence)} photo="fruiting" /></dd></>}
             {detail.culture_type === 'liquid' && <><dt>Remaining liquid</dt><dd>
               {detail.remaining_ml === null ? 'Unmeasured' : detail.remaining_ml + ' mL'}
             </dd>{detail.form.toLowerCase() === 'jar' && <><dt>Jar capacity</dt><dd>
@@ -357,47 +279,70 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
             <dt>Supplier</dt><dd>{detail.supplier || 'Unspecified'}</dd>
             <dt>Location</dt><dd>{detail.location || 'Unspecified'}</dd>
             {detail.inventory_activity_id && <><dt>Inventory effects</dt><dd>
-              <IconLink href="#/inventory?history=1" label="View inventory movement history" photo="inventory" />
+              <RecordLink href="#/inventory?history=1" label="View inventory movement history" photo="inventory" />
               {detail.inventory_correction_id && <p>Stock effects corrected.</p>}
             </dd></>}
             <dt>Registration notes</dt><dd className="preserve-text">{detail.notes || 'None recorded'}</dd>
           </dl>
-          {detail.culture_type === 'liquid' && !detail.archived_at
-            && (!detail.syringe_content || (detail.lifecycle === 'ready' && detail.remaining_ml === null))
-            && <form className="culture-action" key={'volume-' + detail.revision}
-            onSubmit={event => {
-              event.preventDefault();
-              const fields = new FormData(event.currentTarget);
-              void mutate('/volume', 'PUT', 'Volume saved.', {
-                revision: detail.revision, remaining_ml: fields.get('remaining_ml'), capacity_ml: fields.get('capacity_ml'),
-              });
-            }}>
-            <fieldset disabled={pending}><legend>Record measured volume</legend>
-              {detail.form.toLowerCase() === 'jar' && <label className="field">Jar capacity (mL)
-                <input name="capacity_ml" required type="number" min="0.001" max={100000} step="0.001" defaultValue={detail.capacity_ml ?? ''} />
-              </label>}
-              <label className="field">Remaining liquid (mL)
-                <input name="remaining_ml" required type="number" min={0} max={100000} step="0.001" defaultValue={detail.remaining_ml ?? ''} />
-              </label>
-              <button type="submit">Save measured volume</button>
-            </fieldset>
-          </form>}
-          {detail.syringe_content && !detail.archived_at && detail.lifecycle === 'ready'
-            && !detail.test_locked && !detail.review_required && detail.remaining_ml !== null && detail.remaining_ml > 0 &&
-            <form className="culture-action" key={'usage-' + detail.revision} onSubmit={async event => {
-              event.preventDefault();
-              const amount = new FormData(event.currentTarget).get('used_ml');
-              if (await mutate('/syringe-usage', 'POST', 'Usage saved.', {
-                request_id: usageId, revision: detail.revision, used_ml: amount,
-              })) setUsageId(newRequestId());
-            }}>
-              <fieldset disabled={pending}><legend>Record syringe usage</legend>
-                <label className="field">Amount used (mL)
-                  <input type="number" name="used_ml" required min="0.001" max={detail.remaining_ml} step="0.001" />
-                </label>
-                <button type="submit">Save usage</button>
-              </fieldset>
-            </form>}
+            </div>
+          </div>
+          <div className="record-overview-bottom">
+            <RelatedRecords id={detail.id} revision={detail.revision}>
+              <RecordLink href={'#/collection?strain=' + detail.strain_id} label={detail.strain_name} photo="reference-book" />
+              {detail.recipe_id && (detail.culture_type === 'agar' || detail.culture_type === 'liquid' || detail.culture_type === 'spawn') &&
+                <RecordLink href={recipeLink(detail.culture_type, detail.recipe_id)} label={detail.recipe_name ?? 'Open recipe'} photo="recipe-book" />}
+            </RelatedRecords>
+            <LatestObservation observation={detail.observations[0]} onView={() => setView('Observations')} />
+          </div>
+          <div className="record-test-panel">          {!!detail.jar_tests?.length && <div className="culture-action">
+            <h3>Agar contamination tests</h3>
+            {detail.jar_tests.map(test => <details key={test.id} open={test.outcome == null}>
+              <summary>{new Date(test.recorded_at).toLocaleString()}
+                {test.failed_at ? ` · ${test.failed_plate_count} of ${test.plate_count} plates failed` : ''}
+                {' · '}{test.outcome ? jarTestOutcomes[test.outcome]
+                  : detail.needs_retest ? 'Needs retest' : 'In progress'}</summary>
+              <ul>{test.plates.map(plate => <li key={plate.id}>
+                <RecordLink href={'#/cultures?record=' + plate.id} label={plate.code + ' · Test plate'} photo="plate" />
+                {' · '}{testPlateStatus(plate)}
+              </li>)}</ul>
+              {test.plates.length < test.plate_count && <p>A test plate was deleted.</p>}
+            </details>)}
+          </div>}
+          {!!detail.test_syringes?.length && <div className="culture-action">
+            <h3>Contamination tests</h3>
+            <ul>{detail.test_syringes.map(syringe => <li key={syringe.id}>
+              <RecordLink href={'#/cultures?record=' + syringe.id} label={syringe.code + ' · Test syringe'} photo="syringes" />
+              {' · '}{syringe.released_at ? 'Released' : 'Awaiting release'}
+            </li>)}</ul>
+          </div>}
+          {!!detail.is_test_plate && <div className="culture-action">
+            <h3>Contamination test plate</h3>
+            <p>Result: {detail.test_result === 'pass' ? 'Pass' : detail.test_result === 'fail' ? 'Fail' : 'Pending'}</p>
+            {detail.test_source_jar_id && <p><RecordLink href={'#/cultures?record=' + detail.test_source_jar_id} label="Open source jar" photo="liquid" /></p>}
+            <div className="form-actions">
+              {detail.test_result_editable && (['pass', 'fail'] as const).map(result => <button key={result} className="secondary"
+                disabled={pending || detail.test_result === result} onClick={() => void mutate('/test-result', 'PUT', 'Test result saved.', {
+                  revision: detail.revision, confirmed: true, result,
+                }).then(changed => { if (changed) onRefreshList(); })}>{result === 'pass' ? 'Mark Pass' : 'Mark Fail'}</button>)}
+              {eligibleCreationSource(detail, 'agar') && <RecordLink
+                href={cultureRoute('agar') + '?create=from&source=' + detail.id}
+                label="Create normal agar plate" photo="plate" />}
+            </div>
+          </div>}
+          {detail.test_batch && <div className="culture-action">
+            <h3>Test syringe</h3>
+            <p>{detail.test_batch.released_at ? 'Released for use.' : 'All test plates must pass before you can release this syringe.'}</p>
+            <ul>{detail.test_batch.plates.map(plate => <li key={plate.id}>
+              <RecordLink href={'#/cultures?record=' + plate.id} label={plate.code + ' · Test plate'} photo="plate" />{' · '}
+              {testPlateStatus(plate)}
+            </li>)}</ul>
+            {detail.test_batch.plates.length < detail.test_batch.plate_count && <p>A test plate was deleted.</p>}
+            {!detail.test_batch.released_at && <button disabled={pending || !detail.test_batch.can_release}
+              onClick={() => void mutate('/release-test-syringe', 'POST', 'Syringe released for use.', {
+                revision: detail.revision, confirmed: true,
+              })}>Release for use</button>}
+          </div>}
+</div>
           {detail.syringe_content && !!detail.syringe_usage.length && <details><summary>Usage history</summary><ul>
             {detail.syringe_usage.map(entry => <li key={entry.id}>
               {entry.recorded_at.slice(0, 10)} · {entry.used_ml} mL used
@@ -408,41 +353,7 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
               {draw.recorded_at.slice(0, 10)} · {draw.quantity} × {draw.per_item_ml} mL
             </li>)}
           </ul></details>}
-          {!!detail.next_states.length && <form className="culture-action" onSubmit={event => {
-            event.preventDefault();
-            const selected = new FormData(event.currentTarget).get('lifecycle');
-            const next = detail.next_states.find(state => state === selected);
-            if (next === 'discarded') setMaterialAction('discard');
-            else if (next && window.confirm('Change this culture to ' + lifecycleLabels[next] + '?')) {
-              void mutate('/lifecycle', 'PUT', 'Lifecycle updated.', { lifecycle: next, revision: detail.revision, confirmed: true });
-            }
-          }}>
-            <fieldset disabled={pending}><legend>Change lifecycle</legend>
-              <StatusChoices key={detail.revision} label="New status" name="lifecycle"
-                options={detail.next_states} labels={lifecycleLabels} />
-              <button type="submit">Confirm status change</button>
-            </fieldset>
-          </form>}
-          <div className="form-actions">
-            {detail.can_discard && !detail.next_states.includes('discarded') && <button className="secondary" disabled={pending}
-              onClick={() => setMaterialAction('discard')}>Discard</button>}
-            {canDelete && <button className="secondary" disabled={pending} onClick={() => setMaterialAction('delete')}>Delete permanently</button>}
-          </div>
-          <form className="culture-action" onSubmit={async event => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const archived = !detail.archived_at;
-            const reason = new FormData(form).get('reason');
-            if (!window.confirm(archived ? 'Archive this culture and keep its history and photos?'
-              : 'Restore this culture to the current view with its existing status?')) return;
-            if (await mutate('/archive', 'PUT', archived ? 'Culture archived.' : 'Culture returned to the current view.',
-              { archived, reason, revision: detail.revision, confirmed: true })) form.reset();
-          }}>
-            <fieldset disabled={pending}><legend>{detail.archived_at ? 'Restore visibility' : 'Manual archive'}</legend>
-              <label className="field">Reason<input name="reason" required maxLength={500} /></label>
-              <button type="submit" className="secondary">{detail.archived_at ? 'Restore visibility' : 'Archive culture'}</button>
-            </fieldset>
-          </form>
+
         </>}
         {view === 'Observations' && <>
           {detail.observations.length ? <ol className="culture-history">{detail.observations.map(observation =>
@@ -454,23 +365,7 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
               {detail.photos.filter(photo => photo.observation_id === observation.id).map(photo =>
                 <IconLink key={photo.id} href={photoPath(photo.id)} target="_blank" rel="noreferrer" label="Open observation photo" photo="camera" />)}
             </li>)}</ol> : <p>No observations recorded yet.</p>}
-          {!detail.archived_at && <form className="culture-action" onSubmit={event => void saveObservation(event)}>
-            <fieldset disabled={pending}><legend>Add an observation</legend>
-              <div className="form-grid">
-                <label className="field">Observed on<input ref={observationDate} type="date" name="observed_on" required /></label>
-                <label className="field">Observed percent (optional)<input type="number" name="observed_percent" min={0} max={100} /></label>
-              </div>
-              <div className="field"><label htmlFor="culture-observation-note">Observation note</label>
-                <textarea name="note" id="culture-observation-note" rows={3} maxLength={10000} /></div>
-              <div className="form-grid">
-                <label className="field">Measurement name<input name="metric" maxLength={80} /></label>
-                <label className="field">Amount<input name="amount" type="number" step="0.0001" /></label>
-                <label className="field">Unit<input name="unit" maxLength={40} /></label>
-              </div>
-              <p className="muted">An observed percentage leaves the lifecycle status as it is.</p>
-              <button type="submit">Save observation</button>
-            </fieldset>
-          </form>}
+          {!detail.archived_at && <RecordAction label="Log observation" photo="observation" onClick={() => openAction('observation')} disabled={pending} />}
         </>}
         {view === 'Photos' && <>
           <PhotoComparison photos={detail.photos} />
@@ -490,7 +385,41 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
                 alt={'Photo ' + (index + 1) + ' of ' + detail.code} disabled={pending}
                 onDelete={() => void mutate('/photos/' + photo.id, 'DELETE', 'Photo deleted.')} />}
             </article>)}</div> : <p>No lab photos attached.</p>}
-          {!detail.archived_at && <form className="culture-action" onSubmit={event => void attachPhoto(event)}>
+          {!detail.archived_at && <RecordAction label="Add photo" photo="camera" onClick={() => openAction('photo')} disabled={pending} />}
+        </>}
+        {view === 'Contamination' && <ContaminationReport id={detail.id} code={detail.code} photos={detail.photos} />}
+        {view === 'Lineage' && <LineagePanel culture={detail} cultures={cultures} />}
+        {view === 'Reminders' && <><CultureReminder identifier={id} /><MaterialAlerts identifier={id} /></>}
+        {view === 'History' && <ol className="culture-history">
+          {detail.history.map(event => <li key={event.revision}>
+            <h3>{event.action === 'lifecycle' ? lifecycleLabels[event.previous_value as Lifecycle] + ' → ' + lifecycleLabels[event.new_value as Lifecycle]
+              : event.action === 'archive' ? 'Archived' : 'Visibility restored'}</h3>
+            <p>{new Date(event.recorded_at).toLocaleString()}</p>
+            {event.reason && <p className="preserve-text">{event.reason}</p>}
+          </li>)}
+          <li><h3>Registered</h3><p>Acquired {detail.acquired_on} · {detail.origin}</p></li>
+        </ol>}
+
+      </div>
+      {action && (action !== 'observation' || canLogObservation) && <RecordDialog title={{observation:'Log observation',photo:'Add photo',volume:'Measure volume',usage:'Record syringe usage',status:'Change status',archive:detail.archived_at ? 'Restore visibility' : 'Archive record',create:'Create from this'}[action]} close={() => setAction(null)} pending={pending} error={error}>
+        {action === 'observation' && canLogObservation && <form className="culture-action" onSubmit={event => void saveObservation(event)}>
+            <fieldset disabled={pending}><legend>Add an observation</legend>
+              <div className="form-grid">
+                <label className="field">Observed on<input ref={observationDate} autoFocus type="date" name="observed_on" required /></label>
+                <label className="field">Observed percent (optional)<input type="number" name="observed_percent" min={0} max={100} /></label>
+              </div>
+              <div className="field"><label htmlFor="culture-observation-note">Observation note</label>
+                <textarea name="note" id="culture-observation-note" rows={3} maxLength={10000} /></div>
+              <div className="form-grid">
+                <label className="field">Measurement name<input name="metric" maxLength={80} /></label>
+                <label className="field">Amount<input name="amount" type="number" step="0.0001" /></label>
+                <label className="field">Unit<input name="unit" maxLength={40} /></label>
+              </div>
+              <p className="muted">An observed percentage leaves the lifecycle status as it is.</p>
+              <button type="submit">Save observation</button>
+            </fieldset>
+          </form>}
+        {action === 'photo' && canLogObservation && <form className="culture-action" onSubmit={event => void attachPhoto(event)}>
             <fieldset disabled={pending}><legend>Attach a photo</legend>
             <label className="field">Photo file<input name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                 onChange={() => setPhotoId(newRequestId())} required /></label>
@@ -504,19 +433,74 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
               <button type="submit">Save photo</button>
             </fieldset>
           </form>}
-        </>}
-        {view === 'Lineage' && <LineagePanel culture={detail} cultures={cultures} />}
-        {view === 'Reminders' && <><CultureReminder identifier={id} /><MaterialAlerts identifier={id} /></>}
-        {view === 'History' && <ol className="culture-history">
-          {detail.history.map(event => <li key={event.revision}>
-            <h3>{event.action === 'lifecycle' ? lifecycleLabels[event.previous_value as Lifecycle] + ' → ' + lifecycleLabels[event.new_value as Lifecycle]
-              : event.action === 'archive' ? 'Archived' : 'Visibility restored'}</h3>
-            <p>{new Date(event.recorded_at).toLocaleString()}</p>
-            {event.reason && <p className="preserve-text">{event.reason}</p>}
-          </li>)}
-          <li><h3>Registered</h3><p>Acquired {detail.acquired_on} · {detail.origin}</p></li>
-        </ol>}
-      </div>
+        {action === 'volume' && canVolume && <form className="culture-action" key={'volume-' + detail.revision}
+            onSubmit={event => {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              void mutate('/volume', 'PUT', 'Volume saved.', {
+                revision: detail.revision, remaining_ml: fields.get('remaining_ml'), capacity_ml: fields.get('capacity_ml'),
+              });
+            }}>
+            <fieldset disabled={pending}><legend>Record measured volume</legend>
+              {detail.form.toLowerCase() === 'jar' && <label className="field">Jar capacity (mL)
+                <input name="capacity_ml" required type="number" min="0.001" max={100000} step="0.001" defaultValue={detail.capacity_ml ?? ''} />
+              </label>}
+              <label className="field">Remaining liquid (mL)
+                <input name="remaining_ml" required type="number" min={0} max={100000} step="0.001" defaultValue={detail.remaining_ml ?? ''} />
+              </label>
+              <button type="submit">Save measured volume</button>
+            </fieldset>
+          </form>}
+        {action === 'usage' && canUsage && <form className="culture-action" key={'usage-' + detail.revision} onSubmit={async event => {
+              event.preventDefault();
+              const amount = new FormData(event.currentTarget).get('used_ml');
+              if (await mutate('/syringe-usage', 'POST', 'Usage saved.', {
+                request_id: usageId, revision: detail.revision, used_ml: amount,
+              })) setUsageId(newRequestId());
+            }}>
+              <fieldset disabled={pending}><legend>Record syringe usage</legend>
+                <label className="field">Amount used (mL)
+                  <input type="number" name="used_ml" required min="0.001" max={detail.remaining_ml ?? undefined} step="0.001" />
+                </label>
+                <button type="submit">Save usage</button>
+              </fieldset>
+            </form>}
+        {action === 'status' && !!detail.next_states.length && <form className="culture-action" onSubmit={event => {
+            event.preventDefault();
+            const selected = new FormData(event.currentTarget).get('lifecycle');
+            const next = detail.next_states.find(state => state === selected);
+            if (next === 'discarded') { setAction(null); setMaterialAction('discard'); }
+            else if (next && window.confirm('Change this culture to ' + lifecycleLabels[next] + '?')) {
+              void mutate('/lifecycle', 'PUT', 'Lifecycle updated.', { lifecycle: next, revision: detail.revision, confirmed: true });
+            }
+          }}>
+            <fieldset disabled={pending}><legend>Change lifecycle</legend>
+              <StatusChoices key={detail.revision} label="New status" name="lifecycle"
+                options={detail.next_states} labels={lifecycleLabels} />
+              <button type="submit">Confirm status change</button>
+            </fieldset>
+          </form>}
+        {action === 'archive' && <form className="culture-action" onSubmit={async event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const archived = !detail.archived_at;
+            const reason = new FormData(form).get('reason');
+            if (!window.confirm(archived ? 'Archive this culture and keep its history and photos?'
+              : 'Restore this culture to the current view with its existing status?')) return;
+            if (await mutate('/archive', 'PUT', archived ? 'Culture archived.' : 'Culture returned to the current view.',
+              { archived, reason, revision: detail.revision, confirmed: true })) form.reset();
+          }}>
+            <fieldset disabled={pending}><legend>{detail.archived_at ? 'Restore visibility' : 'Manual archive'}</legend>
+              <label className="field">Reason<input name="reason" required maxLength={500} /></label>
+              <button type="submit" className="secondary">{detail.archived_at ? 'Restore visibility' : 'Archive culture'}</button>
+            </fieldset>
+          </form>}
+        {action === 'create' && <div className="record-related">{eligibleDestinations.map(option => <RecordLink key={option.key}
+          href={option.route + '?create=' + (option.key === 'container' ? 'container' : 'from') + '&source=' + encodeURIComponent(detail.id)}
+          label={option.label} photo={option.photo} />)}
+          {detail.culture_type === 'agar' && eligibleCreationSource(detail, 'agar') && <RecordAction label="Register with multiple sources" photo="lineage" onClick={() => { setAction(null); onCreate(detail); }} />}
+        </div>}
+      </RecordDialog>}
     </>}
   </section>;
 }

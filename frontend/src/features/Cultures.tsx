@@ -165,10 +165,11 @@ export function Cultures({ onChanged, initialCreate, initialCulture, logObservat
       onCreate={source => {
         if (registering && !window.confirm('Replace the current registration draft?')) return;
         setSaved([]);
+        setSelected(null);
         setRegistering({ key: newRequestId(), source, mode: 'register' });
       }}
       onChanged={record => setItems(previous => [record, ...previous.filter(item => item.id !== record.id)])} />}
-    <section className="panel">
+    {!selected && <section className="panel">
       <div className="panel-heading"><h2>{summaryStatus ? lifecycleLabels[summaryStatus] + ' cultures' + (summaryType ? ' · ' + summaryCultureTypes[summaryType] : '')
         : liquidForm ? (liquidForm === 'jar' ? 'Jar records' : 'Syringe records')
         : storageWorkspace ? cultureTypes[category] : category ? cultureTypes[category] + ' records' : 'Culture Library'}</h2>
@@ -265,7 +266,7 @@ export function Cultures({ onChanged, initialCreate, initialCulture, logObservat
           </table>
         </div>}
       <RecordLabels ids={matches.filter(item => labelIds.includes(item.id)).map(item => item.id)} />
-    </section>
+    </section>}
     {!loading && !error && missingSource && <p className="notice error" role="alert">{creationSourceInstructions[destination]}
       <IconLink href={'#/cultures?record=' + encodeURIComponent(sourceId)} label="Open source record" photo={sourceRecord ? recordPhoto(sourceRecord) : "records"} />
     </p>}
@@ -275,7 +276,7 @@ export function Cultures({ onChanged, initialCreate, initialCulture, logObservat
       onSaved={registered} onCancel={() => {
         if (window.confirm('Discard this unsaved registration?')) setRegistering(null);
       }} />}
-    {!!saved.length && <section className="panel">
+    {!selected && !!saved.length && <section className="panel">
       <div className="panel-heading"><h2>Registration complete</h2></div>
       <div className="settings-content">
         <p role="status">{saved.length} {saved.length === 1 ? 'culture registered' : 'cultures registered'}.</p>

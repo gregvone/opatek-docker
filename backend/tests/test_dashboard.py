@@ -46,7 +46,7 @@ def decide(db, item, action, today):
     return dashboard.decide(db, {**body, 'action': action, 'confirmed': True}, today=today)
 
 
-def test_dashboard_exact_membership_inventory_and_activity(db, monkeypatch):
+def test_dashboard_exact_membership_and_excludes_legacy_inventory(db, monkeypatch):
     for service in (collection, cultures):
         monkeypatch.setattr(service, 'stamp', lambda: local_stamp('2026-01-10'))
     monkeypatch.setattr(grows, 'stamp', lambda: local_stamp('2026-01-10', hour=13))
@@ -78,12 +78,14 @@ def test_dashboard_exact_membership_inventory_and_activity(db, monkeypatch):
     assert result['ready_count'] == 1 and result['open_containers'] == 1
     assert result['culture_counts'] == {'growing': {'agar': 1, 'spawn': 1}, 'ready': {'syringes': 1}}
     assert result['container_stages'] == {'fruiting': 1}
-    assert result['inventory'] == {'consumables': 2, 'empty': 1, 'equipment': 1, 'allocated': 1}
+    assert 'inventory' not in result
+    assert all(item['kind'] != 'inventory' for item in result['activity'])
+    assert len(inventory.read_inventory(db)['stock']) == 2
     assert result['attention'] == []
     dates = [item['occurred_at'] for item in result['activity']]
     assert dates == sorted(dates, reverse=True) and len(dates) == 12
     assert next(item for item in result['activity'] if item['kind'] == 'container')['target_id'] == container
-    assert result['activity'][0]['action'] == 'allocation'
+    assert result['activity'][0]['kind'] == 'container'
 
 
 
@@ -180,3 +182,4 @@ def test_reminder_mutations_require_local_session_and_csrf(db):
         response = client.put(path, headers=headers, json={'agar': 2, 'revision': 0})
         assert response.status_code == 200 and response.json()['agar'] == 2
         assert client.get('/api/v1/dashboard', headers=headers).json()['active'] == []
+

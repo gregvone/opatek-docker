@@ -12,7 +12,6 @@ const culturePhotos = {
 
 const recordKinds: Partial<Record<string, LinkPhoto>> = {
   container: 'fruiting',
-  inventory: 'inventory',
   personal_strain: 'reference-book',
 };
 
@@ -40,3 +39,4 @@ export function recordPhoto(record: {
   if (record.culture_type) return culturePhoto(record.culture_type);
   return (record.kind && recordKinds[record.kind]) || (record.code && recordPrefixes[record.code.split('-')[0]]) || 'records';
 }
+

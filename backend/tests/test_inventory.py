@@ -160,7 +160,7 @@ def test_competing_stock_and_equipment_writes(db):
     assert balance(db) == '3'
 
 
-def test_dependencies_csrf_and_inventory_backup(db):
+def test_legacy_inventory_is_read_only_and_survives_backup(db):
     stock = consumable(db)
     adjust(db, stock, '7.125')
     parent = registration(db, inventory={'items': [amount(stock, '1.125')]})
@@ -183,7 +183,22 @@ def test_dependencies_csrf_and_inventory_backup(db):
         headers['X-OpaTEK-CSRF'] = csrf
         response = client.post('/api/v1/inventory/activities/' + parent['request_id'] + '/correct',
                                headers=headers, json=confirm())
-        assert response.status_code == 409 and 'later lineage' in response.json()['detail']
+        assert response.status_code == 410 and 'discontinued' in response.json()['detail']
+        assert client.get('/api/v1/inventory/history', headers=headers).status_code == 200
+        for method, endpoint in [
+            ('POST', 'stock'), ('POST', 'equipment'), ('POST', 'adjustments'),
+            ('POST', f'equipment/{stock}/allocate'), ('POST', f'equipment/{stock}/release'),
+            ('POST', 'material-lists'), ('PUT', f'material-lists/{stock}'),
+            ('POST', 'registration-preview'),
+        ]:
+            assert client.request(method, '/api/v1/inventory/' + endpoint, headers=headers, json={}).status_code == 410
+        count = len(cultures.list_cultures(db))
+        retired = registration(db, strain_id=parent['strain_id'], inventory={'items': [amount(stock, '1')]})
+        assert client.post('/api/v1/cultures', headers=headers, json=retired).status_code == 410
+        assert len(cultures.list_cultures(db)) == count and balance(db) == '6'
+        active = registration(db, strain_id=parent['strain_id'])
+        assert client.post('/api/v1/cultures', headers=headers, json=active).status_code == 200
+        assert len(cultures.list_cultures(db)) == count + 1 and balance(db) == '6'
 
     expected = inventory.read_history(db)
     root = db.root
@@ -197,3 +212,4 @@ def test_dependencies_csrf_and_inventory_backup(db):
     restore_backup(root, archive, confirmed=True, expected_sha256=preview['sha256'])
     db.initialize()
     assert inventory.read_history(db) == expected and balance(db) == '6'
+

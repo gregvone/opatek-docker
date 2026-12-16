@@ -278,10 +278,6 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
             <dt>Origin</dt><dd>{detail.origin}</dd>
             <dt>Supplier</dt><dd>{detail.supplier || 'Unspecified'}</dd>
             <dt>Location</dt><dd>{detail.location || 'Unspecified'}</dd>
-            {detail.inventory_activity_id && <><dt>Inventory effects</dt><dd>
-              <RecordLink href="#/inventory?history=1" label="View inventory movement history" photo="inventory" />
-              {detail.inventory_correction_id && <p>Stock effects corrected.</p>}
-            </dd></>}
             <dt>Registration notes</dt><dd className="preserve-text">{detail.notes || 'None recorded'}</dd>
           </dl>
             </div>
@@ -504,3 +500,4 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
     </>}
   </section>;
 }
+

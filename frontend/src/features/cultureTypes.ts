@@ -46,8 +46,6 @@ export type Culture = {
   strain_name: string;
   reference_id: string | null;
   reference_name: string | null;
-  inventory_activity_id: string | null;
-  inventory_correction_id: string | null;
   culture_type: CultureType;
   form: string;
   acquired_on: string;
@@ -80,3 +78,4 @@ export function materialLabel(item: Culture) {
   if (item.culture_type === 'slant') return 'Culture slant';
   return item.syringe_content ? syringeLabels[item.syringe_content] : cultureTypes[item.culture_type];
 }
+

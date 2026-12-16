@@ -202,9 +202,6 @@ ACTIVITY = """
            CASE WHEN h.correction_of IS NULL THEN 'harvest' ELSE 'harvest_correction' END, NULL, h.rowid, h.id
     FROM harvest h JOIN flush f ON f.id=h.flush_id JOIN record r ON r.id=f.container_id
     JOIN container c ON c.record_id=r.id
-    UNION ALL
-    SELECT a.recorded_at, 'inventory', NULL, NULL, a.reason, a.kind, NULL, a.sequence, a.id
-    FROM inventory_activity a
     ) recent LEFT JOIN culture ON culture.record_id=recent.target_id
     ORDER BY occurred_at DESC, sequence DESC, event_id DESC LIMIT 12
 """
@@ -233,16 +230,6 @@ def read_dashboard(database, *, today=None):
             WHERE r.archived_at IS NULL AND c.lifecycle NOT IN ('completed', 'discarded')
             GROUP BY c.lifecycle
         """))}
-        stock = connection.execute(text("""
-            SELECT COUNT(*), COUNT(*) FILTER (WHERE balance=0) FROM (
-                SELECT COALESCE(SUM(m.delta),0) AS balance FROM stock_item s
-                LEFT JOIN stock_movement m ON m.stock_id=s.id GROUP BY s.id
-            )
-        """)).one()
-        equipment = connection.execute(text("""
-            SELECT COUNT(*), COUNT(*) FILTER (WHERE a.id IS NOT NULL) FROM equipment e
-            LEFT JOIN equipment_allocation a ON a.equipment_id=e.id AND a.released_activity_id IS NULL
-        """)).one()
         activity = [dict(row) for row in connection.execute(text(ACTIVITY)).mappings()]
         thresholds, _ = _setting(connection, 'material_alerts', 'defaults', {})
         overrides = {row.key: json.loads(row.value_json) for row in connection.execute(text(
@@ -266,5 +253,5 @@ def read_dashboard(database, *, today=None):
                 'ready_count': len(ready), 'culture_counts': culture_counts, 'rooms': storage_boxes.overview(connection),
                 'open_containers': sum(container_stages.values()),
                 'container_stages': container_stages,
-                'inventory': {'consumables': stock[0], 'empty': stock[1], 'equipment': equipment[0],
-                              'allocated': equipment[1]}, 'activity': activity}
+                'activity': activity}
+

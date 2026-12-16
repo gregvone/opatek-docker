@@ -46,7 +46,6 @@ type DashboardData = {
   rooms: Record<Room, { count: number; temperature_f: number | null }>;
   culture_reviews?: CultureReview[];
   failed_jar_tests?: FailedJarTest[];
-  inventory: { consumables: number; empty: number; equipment: number; allocated: number };
 };
 const alertPhotos = {
   agar: 'plate', jar: 'liquid', syringe: 'syringes', spawn: 'grain', container: 'fruiting',
@@ -63,8 +62,6 @@ const cultureLink = (id: string) => '#/cultures?record=' + id;
 const actionLabels: Record<string, string> = {
   registered: 'Record created', archive: 'Archived', restore: 'Restored to view',
   observation: 'Observation saved', harvest: 'Harvest measured', harvest_correction: 'Harvest corrected',
-  adjustment: 'Stock adjusted', allocation: 'Equipment allocated', release: 'Equipment released',
-  registration: 'Registration inventory posted', correction: 'Stock corrected',
 };
 
 function Panel({ title, aside, children, className = '', hideHeading = false }: {
@@ -114,7 +111,6 @@ function reminderButtons(kind: Reminder['kind']): readonly Action[] {
 function activityLink(item: Activity) {
   if (item.kind === 'culture' && item.target_id) return cultureLink(item.target_id);
   if (item.kind === 'container') return '#/grows?container=' + item.target_id;
-  if (item.kind === 'inventory') return '#/inventory?history=1';
   return '#/collection';
 }
 
@@ -353,21 +349,14 @@ export function Dashboard({ connection }: { connection: string }) {
       </Panel>
     <div className="dashboard-grid dashboard-overview-grid">
       <Panel title="Recent Activity">
-        {data?.activity.length ? <ol className="dashboard-items">{data.activity.map(item => <li key={item.event_id + item.action + item.sequence}>
+        {data?.activity.some(item => item.kind !== 'inventory') ? <ol className="dashboard-items">{data.activity.filter(item => item.kind !== 'inventory').map(item => <li key={item.event_id + item.action + item.sequence}>
           <IconLink href={activityLink(item)} label={(item.code ? item.code + ' · ' : '') + item.name} photo={recordPhoto(item)} caption />
           <p>{item.action === 'lifecycle' ? 'Status changed to ' + (item.kind === 'container'
             ? containerLabels[item.value as ContainerState] : lifecycleLabels[item.value as Lifecycle]) : actionLabels[item.action]}
             {' · '}<time dateTime={item.occurred_at}>{new Date(item.occurred_at).toLocaleString()}</time></p>
         </li>)}</ol> : <p className="panel-copy">{data ? 'No activity to show.' : 'Waiting for workspace data…'}</p>}
       </Panel>
-      <Panel title="Inventory Summary" aside={<IconLink href="#/inventory" label="View inventory" photo="inventory" />}>
-        {data && <dl className="dashboard-inventory">
-          <div><dt>Consumables</dt><dd>{data.inventory.consumables}</dd></div>
-          <div><dt>Out of stock</dt><dd>{data.inventory.empty}</dd></div>
-          <div><dt>Equipment</dt><dd>{data.inventory.equipment}</dd></div>
-          <div><dt>Allocated</dt><dd>{data.inventory.allocated}</dd></div>
-        </dl>}
-      </Panel>
     </div>
   </div>;
 }
+

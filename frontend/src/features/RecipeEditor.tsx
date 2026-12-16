@@ -21,7 +21,7 @@ function UnitOptions() {
 export function RecipeEditor({ title, legacy, copy, allowTextOnly = false, saving, error, onCancel, onSave }: EditorProps) {
   const [rows, setRows] = useState(copy?.measurements?.ingredients.map((_, index) => index + 1) ?? [1]);
   const [validation, setValidation] = useState('');
-  const nextRow = useRef(2);
+  const nextRow = useRef(Math.max(2, (copy?.measurements?.ingredients.length ?? 0) + 1));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

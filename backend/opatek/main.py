@@ -520,6 +520,11 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
         require_session(request, mutation=True)
         return domain_call(lambda: recipes.create_recipe(require_storage(), body))
 
+    @app.put('/api/v1/recipes/{identifier}')
+    def edit_mix_recipe(request: Request, identifier: UUID, body: recipes.EditRecipe):
+        require_session(request, mutation=True)
+        return domain_call(lambda: recipes.edit_recipe(require_storage(), str(identifier), body))
+
     @app.put('/api/v1/recipes/{identifier}/measurements')
     def add_mix_measurements(request: Request, identifier: UUID, body: recipes.RecipeMeasurements):
         require_session(request, mutation=True)

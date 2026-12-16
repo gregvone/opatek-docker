@@ -17,7 +17,7 @@ export type RecipeCategory = keyof typeof recipeCategories;
 export type Recipe = { id: string; category: RecipeCategory; name: string; mix: string };
 type SavedRecipe = Recipe & { measurements: RecipeMeasurements | null };
 type Editor = { kind: 'new'; id: string } | { kind: 'legacy'; recipe: SavedRecipe }
-  | { kind: 'duplicate'; id: string; recipe: SavedRecipe };
+  | { kind: 'duplicate'; id: string; recipe: SavedRecipe } | { kind: 'edit'; recipe: SavedRecipe };
 type Measurements = {
   container_count: number; fresh_count: number; dry_count: number;
   fresh_g: string | null; dry_g: string | null;
@@ -63,13 +63,15 @@ export function Recipes({ initialCategory, selected }: { initialCategory: string
     try {
       const saved = editor.kind === 'legacy'
         ? await request<SavedRecipe>('recipes/' + editor.recipe.id + '/measurements', 'PUT', measurements)
-        : await request<SavedRecipe>('recipes', 'POST', { name, mix, measurements,
-          category: editor.kind === 'duplicate' ? editor.recipe.category : category, request_id: editor.id });
+        : editor.kind === 'edit'
+          ? await request<SavedRecipe>('recipes/' + editor.recipe.id, 'PUT', { name, mix, measurements })
+          : await request<SavedRecipe>('recipes', 'POST', { name, mix, measurements,
+            category: editor.kind === 'duplicate' ? editor.recipe.category : category, request_id: editor.id });
       setItems(previous => [...(previous ?? []).filter(item => item.id !== saved.id), saved]
         .sort((first, second) => first.name.localeCompare(second.name)));
       setSelectedId(saved.id);
       setEditor(null);
-      setNotice(editor.kind === 'legacy' ? 'Measurements saved.' : 'Recipe saved.');
+      setNotice(editor.kind === 'legacy' ? 'Measurements saved.' : editor.kind === 'edit' ? 'Recipe updated.' : 'Recipe saved.');
     } catch (error) {
       setSaveError(message(error));
     } finally {
@@ -81,7 +83,9 @@ export function Recipes({ initialCategory, selected }: { initialCategory: string
   const current = visible.find(item => item.id === selectedId) ?? visible[0];
   const legacy = editor?.kind === 'legacy' ? editor.recipe : undefined;
   const duplicate = editor?.kind === 'duplicate' ? editor.recipe : undefined;
-  const editorKey = editor ? editor.kind === 'legacy' ? 'legacy-' + editor.recipe.id : editor.kind + '-' + editor.id : undefined;
+  const edited = editor?.kind === 'edit' ? editor.recipe : undefined;
+  const editorKey = editor ? editor.kind === 'legacy' || editor.kind === 'edit'
+    ? editor.kind + '-' + editor.recipe.id : editor.kind + '-' + editor.id : undefined;
 
   function openEditor(next: Editor) {
     setSaveError('');
@@ -129,9 +133,9 @@ export function Recipes({ initialCategory, selected }: { initialCategory: string
         </aside>
         <div className="recipe-detail">
           {editor ? <RecipeEditor key={editorKey}
-            title={legacy ? 'Add measurements to ' + legacy.name : duplicate ? 'Duplicate ' + recipeCategories[duplicate.category] + ' as a variation' : 'Add ' + recipeCategories[category] + ' recipe'}
-            legacy={legacy} copy={duplicate ? { ...duplicate, name: duplicate.name + ' variation' } : undefined}
-            allowTextOnly={!!duplicate && !duplicate.measurements} saving={saving} error={saveError}
+            title={legacy ? 'Add measurements to ' + legacy.name : edited ? 'Edit ' + recipeCategories[edited.category] + ' recipe' : duplicate ? 'Duplicate ' + recipeCategories[duplicate.category] + ' as a variation' : 'Add ' + recipeCategories[category] + ' recipe'}
+            legacy={legacy} copy={edited ?? (duplicate ? { ...duplicate, name: duplicate.name + ' variation' } : undefined)}
+            allowTextOnly={!!(edited && !edited.measurements) || !!duplicate && !duplicate.measurements} saving={saving} error={saveError}
             onCancel={() => setEditor(null)} onSave={(...args) => void save(...args)} />
             : current ? <>
               <div className="recipe-detail-heading">
@@ -139,6 +143,8 @@ export function Recipes({ initialCategory, selected }: { initialCategory: string
                 <div className="form-actions">
                   <button className="secondary" disabled={!!editor}
                     onClick={() => openEditor({ kind: 'duplicate', recipe: current, id: newRequestId() })}>Duplicate as variation</button>
+                  <button className="secondary" disabled={!!editor}
+                    onClick={() => openEditor({ kind: 'edit', recipe: current })}>Edit</button>
                   {!current.measurements && <button className="secondary"
                     onClick={() => openEditor({ kind: 'legacy', recipe: current })}>Add measurements</button>}
                 </div>

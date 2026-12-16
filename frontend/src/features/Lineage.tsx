@@ -64,11 +64,13 @@ export function LineagePanel({ culture, cultures }: { culture: LineageRecord; cu
     const childType = correctionChild.kind === 'container' ? 'container' : correctionChild.culture_type;
     const allowed: Record<string, string[]> = {
       agar: ['agar', 'liquid', 'spores'], liquid: ['liquid', 'agar', 'slant'],
-      slant: ['agar'], spawn: ['liquid'], container: ['spawn'],
+      slant: ['agar'], spawn: ['liquid', 'agar'], container: ['spawn'],
     };
     if (!allowed[childType ?? '']?.includes(item.culture_type)) return false;
     if (childType === 'container' && !['jar', 'bag', 'spawn jar', 'spawn bag'].includes(item.form.toLowerCase())) return false;
-    if (childType === 'spawn' && item.form.toLowerCase() !== 'syringe') return false;
+    if (childType === 'spawn' && !(item.culture_type === 'liquid'
+      ? ['jar', 'syringe'].includes(item.form.toLowerCase())
+      : ['plate', 'agar plate'].includes(item.form.toLowerCase()))) return false;
     if (item.syringe_content === 'spores' && childType !== 'agar') return false;
     if (item.culture_type === 'slant' && !(childType === 'liquid' && correctionChild.form?.toLowerCase() === 'jar')) return false;
     return item.id !== correcting.source_id;

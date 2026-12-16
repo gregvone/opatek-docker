@@ -12,8 +12,8 @@ type CreationDestination = CultureType | 'container';
 
 export const creationSourceInstructions: Record<CreationDestination, string> = {
   agar: 'Choose Ready agar, an available test plate, Ready liquid culture, or a Saved spore print.',
-  liquid: 'For jars, choose Ready agar, a Ready liquid culture syringe, or a Saved culture slant. For syringes, choose a Ready liquid culture jar.',
-  spawn: 'Choose a Ready liquid culture syringe with measured volume.',
+  liquid: 'For jars, choose Ready agar, a Ready liquid culture syringe, or a Saved culture slant. Syringes are received from outside the lab.',
+  spawn: 'Choose a Ready liquid culture jar or syringe with measured volume, or a Ready agar plate.',
   spores: 'Choose a saved source record.',
   slant: 'Choose a Ready agar culture.',
   container: 'Choose a Ready spawn bag or jar.',
@@ -28,11 +28,13 @@ export function eligibleCreationSource(culture: Culture, destination: CreationDe
   if (type === 'slant') return destination === 'liquid' && liquidForm !== 'syringe' && lifecycle === 'saved';
   if (destination === 'agar' && type === 'spores') return lifecycle === 'saved';
   if (lifecycle !== 'ready') return false;
+  if (destination === 'liquid' && liquidForm === 'syringe') return false;
   if (destination === 'container') {
     return type === 'spawn' && ['bag', 'jar', 'spawn bag', 'spawn jar'].includes(form.toLowerCase());
   }
   const measuredLiquid = type === 'liquid' && (culture.remaining_ml ?? 0) > 0;
-  if (destination === 'spawn') return measuredLiquid && form.toLowerCase() === 'syringe';
+  if (destination === 'spawn') return (type === 'agar' && ['plate', 'agar plate'].includes(form.toLowerCase()))
+    || (type === 'liquid' && measuredLiquid && ['jar', 'syringe'].includes(form.toLowerCase()));
   if (destination === 'liquid') {
     if (liquidForm === 'syringe') return measuredLiquid && form.toLowerCase() === 'jar';
     return type === 'agar' || (measuredLiquid && form.toLowerCase() === 'syringe');

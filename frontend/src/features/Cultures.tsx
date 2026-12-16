@@ -177,8 +177,8 @@ export function Cultures({ onChanged, initialCreate, initialCulture, logObservat
           : category === 'slant' ? <IconLink href={cultureRoute('slant') + '?create=from'} label="Create a culture slant" photo="slant" />
           : <div className="form-actions">
         {liquidForm && <IconLink href="#/liquid-culture" label="All liquid cultures" photo="liquid" />}
-        {category && <IconLink href={(liquidForm ? liquidRoute(liquidForm) : cultureRoute(category)) + '?create=from'} label={liquidForm === 'syringe' ? 'Draw from jar' : category === 'spawn' ? 'Make in lab' : 'Create from source'}
-          photo={culturePhoto(liquidForm === 'syringe' ? 'syringes' : category)} />}
+        {category && liquidForm !== 'syringe' && <IconLink href={(liquidForm ? liquidRoute(liquidForm) : cultureRoute(category)) + '?create=from'} label={category === 'spawn' ? 'Make in lab' : 'Create from source'}
+          photo={culturePhoto(category)} />}
         <button disabled={loading || !!error || !!registering || !canRegister}
           onClick={() => { setSaved([]); setRegistering({ key: newRequestId(), mode: 'receive' }); }}>Receive Material</button></div>}
       </div>

@@ -65,6 +65,8 @@ class RegisterCultures(BaseModel):
             if self.inventory is not None or self.recipe_id is not None:
                 raise ValueError('Culture slants do not track inventory amounts or recipes.')
         syringe = self.culture_type == 'liquid' and self.form.casefold() == 'syringe'
+        if syringe and self.sources:
+            raise ValueError('Syringes can only be registered when received from outside the lab. Use the liquid culture jar directly.')
         if self.syringe_content is not None and not syringe:
             raise ValueError('Choose syringe contents only on a syringe record.')
         if self.syringe_content == 'spores' and (

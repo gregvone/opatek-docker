@@ -179,7 +179,6 @@ export function CultureDetail({ id, cultures, logObservation, onClose, onChanged
   const destinations = detail ? [
     { key: 'agar', label: 'Agar', photo: 'plate', route: cultureRoute('agar'), eligible: eligibleCreationSource(detail, 'agar') },
     { key: 'jar', label: 'Liquid culture jar', photo: 'liquid', route: liquidRoute('jar'), eligible: eligibleCreationSource(detail, 'liquid', 'jar') },
-    { key: 'syringe', label: 'Liquid culture syringe', photo: 'syringes', route: liquidRoute('syringe'), eligible: eligibleCreationSource(detail, 'liquid', 'syringe') },
     { key: 'slant', label: 'Culture slant', photo: 'slant', route: cultureRoute('slant'), eligible: eligibleCreationSource(detail, 'slant') },
     { key: 'spawn', label: 'Spawn bag', photo: 'grain', route: cultureRoute('spawn'), eligible: eligibleCreationSource(detail, 'spawn') },
     { key: 'container', label: 'Fruiting container', photo: 'fruiting', route: '#/grows', eligible: eligibleCreationSource(detail, 'container') },

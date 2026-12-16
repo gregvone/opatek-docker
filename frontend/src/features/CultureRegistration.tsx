@@ -11,7 +11,7 @@ import { IconLink } from '../IconLink';
 import { recordPhoto } from '../linkPhotos';
 
 const suggestedForms = {
-  liquid: ['Jar', 'Syringe'],
+  liquid: ['Jar'],
   agar: ['Plate'],
   slant: ['Slant'],
   spawn: ['Bag', 'Jar', 'Container'],
@@ -46,7 +46,8 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
   const forms = formType ? suggestedForms[formType] : [];
   const [materialType, setMaterialType] = useState(type);
   const isSlant = materialType === 'slant';
-  const [liquidDestination, setLiquidDestination] = useState<LiquidForm>(liquidForm ?? 'jar');
+  const [liquidDestination, setLiquidDestination] = useState<LiquidForm>(
+    mode === 'receive' && liquidForm === 'syringe' ? 'syringe' : 'jar');
   const [recipes, setRecipes] = useState<Recipe[] | null>(null);
   const [recipeError, setRecipeError] = useState('');
   const [recipeAttempt, setRecipeAttempt] = useState(0);
@@ -73,7 +74,6 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
   const eligible = cultures.filter(culture => culture.strain_id === chosenStrain?.id && eligibleCreationSource(culture, materialType, liquidDestination));
   const selectedParents = parent ? [parent] : eligible.filter(item => sourceLinks.some(link => link.source_id === item.id));
   const liquidParent = selectedParents.find(item => item.culture_type === 'liquid');
-  const drawingSyringe = materialType === 'liquid' && liquidDestination === 'syringe' && !!liquidParent;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [inventory, setInventory] = useState<InventoryEffects | null>(null);
@@ -186,13 +186,13 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
           </select></div>
           {isSlant ? <input type="hidden" name="form" value="Slant" /> : materialType === 'liquid' ? <div className="field">
             <label htmlFor="liquid-form">Form</label>
-            <select id="liquid-form" name="form" value={liquidDestination} onChange={event => {
+            {mode === 'receive' ? <select id="liquid-form" name="form" value={liquidDestination} onChange={event => {
               setLiquidDestination(event.target.value as LiquidForm);
               setParentId('');
             }}>
               {(!liquidForm || liquidForm === 'jar') && <option value="jar">Jar</option>}
               {(!liquidForm || liquidForm === 'syringe') && <option value="syringe">Syringe</option>}
-            </select>
+            </select> : <input id="liquid-form" name="form" value="Jar" readOnly />}
           </div> : <label className="field">Form<input name="form" maxLength={80}
             defaultValue={formType === 'agar' ? 'Plate' : fixedType === 'spores' ? 'Print' : ''}
             list={forms.length ? 'culture-form-suggestions' : undefined}
@@ -225,7 +225,7 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
           <label className="field">Location (optional)<input name="location" maxLength={160} /></label>
           {materialType === 'liquid' && liquidDestination === 'jar' &&
             <label className="field">Jar capacity (mL)<input name="capacity_ml" type="number" required min="0.001" max={100000} step="0.001" /></label>}
-          {materialType === 'liquid' && !drawingSyringe &&
+          {materialType === 'liquid' &&
             <label className="field">Starting liquid per container (mL)<input name="starting_ml" type="number" required min={0} max={100000} step="0.001" /></label>}
           {liquidParent && <div className="field">
             <label htmlFor="culture-draw">Draw per container (mL)</label>

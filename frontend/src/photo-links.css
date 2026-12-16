@@ -1,5 +1,4 @@
 .lab-photo.reference-book { --lab-photo: url('./assets/sidebar-reference-book.webp'); }
-.lab-photo.inventory { --lab-photo: url('./assets/lab-workbench.webp'); }
 .skip-link.icon-link { width: 48px; min-height: 48px; padding: 4px; }
 
 .photo-button {
@@ -36,3 +35,4 @@
 .lab-photo[data-photo="lineage"] { --photo-position: 33.3333% 100%; }
 .lab-photo[data-photo="receive"] { --photo-position: 66.6667% 100%; }
 .lab-photo[data-photo="attention"] { --photo-position: 100% 100%; }
+

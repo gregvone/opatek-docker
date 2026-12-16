@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, Query
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, ConfigDict, StrictBool, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -116,11 +117,11 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
     async def maintenance_gate(request: Request, call_next):
         path = request.url.path
         if (database is not None and database.maintenance_active and path.startswith('/api/v1/')
-                and path not in ('/api/v1/health', '/api/v1/backup/restore')):
+                and path not in ('/api/v1/health', '/api/v1/backup/restore', '/api/v1/backup/create')):
             return JSONResponse({'detail': 'Opa TEK is restoring a backup. Reload after it finishes.'}, status_code=503)
         tracked = (database is not None and path.startswith('/api/v1/')
                    and request.method in ('POST', 'PUT', 'PATCH', 'DELETE')
-                   and path != '/api/v1/backup/restore')
+                   and path not in ('/api/v1/backup/restore', '/api/v1/backup/create'))
         if tracked:
             try:
                 database.enter_mutation_request()
@@ -246,6 +247,27 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
         return {'items': labels.history(require_storage(), identifier)}
 
     if browser_restore:
+        @app.post('/api/v1/backup/create')
+        def create_backup_download(request: Request):
+            require_session(request, mutation=True)
+            storage = require_storage()
+            destination = storage.root / 'backups' / f'opatek-backup-{secrets.token_hex(16)}.opatek.zip'
+            try:
+                with storage.maintenance():
+                    backup_store.create_backup(storage.root, destination)
+                filename = f"opatek-backup-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}.opatek.zip"
+                return FileResponse(destination, media_type='application/zip', filename=filename,
+                                    background=BackgroundTask(destination.unlink, missing_ok=True))
+            except backup_store.BackupError as error:
+                destination.unlink(missing_ok=True)
+                raise HTTPException(422, str(error)) from error
+            except StorageUnavailable as error:
+                destination.unlink(missing_ok=True)
+                raise HTTPException(503, str(error)) from error
+            except Exception:
+                destination.unlink(missing_ok=True)
+                raise
+
         @app.post('/api/v1/backup/preview')
         async def preview_backup_restore(request: Request):
             require_session(request, mutation=True)

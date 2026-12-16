@@ -22,6 +22,31 @@ export async function request<T>(path: string, method = 'GET', body?: unknown, s
   } finally { window.clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
 
+export async function download(path: string, filename: string, timeoutMs = 10 * 60 * 1000): Promise<void> {
+  const timeout = new AbortController();
+  const timer = window.setTimeout(() => timeout.abort(), timeoutMs);
+  try {
+    const token = await getSession(timeout.signal);
+    const response = await fetch('/api/v1/' + path, { method: 'POST', signal: timeout.signal, cache: 'no-store',
+      headers: { 'X-OpaTEK-Client': 'web', 'X-OpaTEK-CSRF': token, 'Content-Type': 'application/json' }, body: '{}' });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.detail === 'string' ? error.detail : 'The local server could not create a backup. Try again.');
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw new Error('Backup creation timed out. Try again.');
+    throw error;
+  } finally { window.clearTimeout(timer); }
+}
+
 export type Strain = { characteristics: string; origin: string; has_picture: 0 | 1; id: string; code: string; name: string; species_label: string; notes: string; reference_id: string | null; reference_name: string | null; revision: number; culture_count: number; created_at: string; updated_at: string; history?: { revision: number; recorded_at: string; snapshot: { name: string; species_label: string; notes: string } }[] };
 export type StrainDetail = Strain & {
   photos: { id: string; record_id: string; code: string; name: string; kind: 'container' | 'culture';

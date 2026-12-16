@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { message, request } from './client';
+import { download, message, request } from './client';
 
 type Preview = {
   preview_id: string; sha256: string; created_at: string; schema_revision: string;
@@ -12,6 +12,19 @@ export function BackupRestore({ onRestored }: { onRestored: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [backupNotice, setBackupNotice] = useState('');
+
+  async function createBackup() {
+    if (busy) return;
+    setBusy(true); setBackupError(''); setBackupNotice('Preparing a complete workspace backup…');
+    try {
+      const stamp = new Date().toISOString().replaceAll(':', '-').replace(/\.\d{3}Z$/, 'Z');
+      await download('backup/create', `opatek-backup-${stamp}.opatek.zip`);
+      setBackupNotice('Backup downloaded to your device. Keep the .opatek.zip file somewhere safe.');
+    } catch (issue) { setBackupNotice(''); setBackupError(message(issue)); }
+    finally { setBusy(false); }
+  }
 
   async function inspect() {
     const file = input.current?.files?.[0];
@@ -40,27 +53,36 @@ export function BackupRestore({ onRestored }: { onRestored: () => void }) {
     finally { setBusy(false); }
   }
 
-  return <section aria-labelledby="backup-restore-title">
-    <h3 id="backup-restore-title">Restore a backup</h3>
-    <p>Choose a standard Opa TEK <code>.opatek.zip</code> backup. Opa TEK validates it and shows its contents before you confirm. The original archive is not changed.</p>
-    <label className="field">Backup file<input ref={input} type="file" accept=".zip,application/zip" disabled={busy} /></label>
-    <div className="form-actions"><button type="button" disabled={busy} onClick={() => void inspect()}>
-      {busy && !preview ? 'Checking backup…' : 'Preview backup'}
-    </button></div>
-    {preview && <div className="notice" role="group" aria-label="Backup preview">
-      <h4>Backup preview</h4>
-      <dl className="backup-preview">
-        <dt>Created</dt><dd>{new Date(preview.created_at).toLocaleString()}</dd>
-        <dt>Schema</dt><dd>{preview.schema_revision}</dd>
-        <dt>Records</dt><dd>{preview.record_count}</dd>
-        <dt>Settings</dt><dd>{preview.setting_count}</dd>
-        <dt>Files</dt><dd>{preview.file_count}</dd>
-        <dt>Original photos</dt><dd>{preview.photo_count}</dd>
-      </dl>
-      <p>This will replace the active Docker data. A safety copy or recoverable previous generation will be retained.</p>
-      <button type="button" disabled={busy} onClick={() => void restore()}>{busy ? 'Restoring…' : 'Confirm restore'}</button>
-    </div>}
-    {error && <p className="notice error" role="alert">{error}</p>}
-    {notice && <p className="notice" role="status">{notice}</p>}
-  </section>;
+  return <>
+    <section aria-labelledby="backup-create-title">
+      <h3 id="backup-create-title">Create a backup</h3>
+      <p>Download a validated backup of your restorable workspace data, including saved records and settings, original photos, and reference packages. Runtime credentials are excluded. You can use this file to restore the workspace later.</p>
+      <button type="button" disabled={busy} onClick={() => void createBackup()}>{busy ? 'Preparing backup…' : 'Download backup'}</button>
+      {backupNotice && <p className="notice" role="status">{backupNotice}</p>}
+      {backupError && <p className="notice error" role="alert">{backupError}</p>}
+    </section>
+    <section aria-labelledby="backup-restore-title">
+      <h3 id="backup-restore-title">Restore a backup</h3>
+      <p>Choose a standard Opa TEK <code>.opatek.zip</code> backup. Opa TEK validates it and shows its contents before you confirm. The original archive is not changed.</p>
+      <label className="field">Backup file<input ref={input} type="file" accept=".zip,application/zip" disabled={busy} /></label>
+      <div className="form-actions"><button type="button" disabled={busy} onClick={() => void inspect()}>
+        {busy && !preview ? 'Checking backup…' : 'Preview backup'}
+      </button></div>
+      {preview && <div className="notice" role="group" aria-label="Backup preview">
+        <h4>Backup preview</h4>
+        <dl className="backup-preview">
+          <dt>Created</dt><dd>{new Date(preview.created_at).toLocaleString()}</dd>
+          <dt>Schema</dt><dd>{preview.schema_revision}</dd>
+          <dt>Records</dt><dd>{preview.record_count}</dd>
+          <dt>Settings</dt><dd>{preview.setting_count}</dd>
+          <dt>Files</dt><dd>{preview.file_count}</dd>
+          <dt>Original photos</dt><dd>{preview.photo_count}</dd>
+        </dl>
+        <p>This will replace the active Docker data. A safety copy or recoverable previous generation will be retained.</p>
+        <button type="button" disabled={busy} onClick={() => void restore()}>{busy ? 'Restoring…' : 'Confirm restore'}</button>
+      </div>}
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {notice && <p className="notice" role="status">{notice}</p>}
+    </section>
+  </>;
 }

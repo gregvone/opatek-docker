@@ -37,10 +37,6 @@ from opatek.services.liquid_volume import MeasureVolume, RecordSyringeUsage
 from opatek.services import material_deletion, material_workflow
 from opatek.services import (ac_infinity, batch_status, boom_room, contamination_incidents, dashboard, grows,
                               inventory, labels, material_alerts, recipes, room_analysis, storage_boxes)
-from opatek.services.inventory_models import (
-    AddEquipment, AddStockItem, AdjustStock, ConfirmInventory, RegistrationInventoryPreview,
-    ReleaseEquipment, SaveMaterialList,
-)
 
 RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 FRONTEND_DIST = RESOURCE_ROOT / "frontend" / "dist"
@@ -423,6 +419,8 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
         require_session(request, mutation=True)
         if body.reference_id is not None:
             raise HTTPException(422, 'Choose a strain from My Collection.')
+        if body.inventory is not None:
+            raise HTTPException(410, 'Inventory tracking has been discontinued. Register material without inventory effects.')
         return {'items': domain_call(lambda: register_cultures(require_storage(), body))}
 
     @app.get('/api/v1/cultures/{identifier}')
@@ -765,50 +763,11 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
             raise HTTPException(422, 'Inventory history offset must be nonnegative.')
         return domain_call(lambda: inventory.read_history(require_storage(), offset))
 
-    @app.post('/api/v1/inventory/stock')
-    def add_stock(request: Request, body: AddStockItem):
+    # Historical inventory catalog/history remain readable for recovery; no new ledger writes.
+    @app.api_route('/api/v1/inventory/{retired_path:path}', methods=['POST', 'PUT', 'PATCH', 'DELETE'])
+    def retired_inventory_write(request: Request, retired_path: str):
         require_session(request, mutation=True)
-        return domain_call(lambda: inventory.add_stock(require_storage(), body))
-
-    @app.post('/api/v1/inventory/equipment')
-    def add_equipment(request: Request, body: AddEquipment):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.add_equipment(require_storage(), body))
-
-    @app.post('/api/v1/inventory/adjustments')
-    def adjust_stock(request: Request, body: AdjustStock):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.adjust_stock(require_storage(), body))
-
-    @app.post('/api/v1/inventory/equipment/{identifier}/allocate')
-    def allocate_equipment(request: Request, identifier: UUID, body: ConfirmInventory):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.allocate_equipment(require_storage(), str(identifier), body))
-
-    @app.post('/api/v1/inventory/equipment/{identifier}/release')
-    def release_equipment(request: Request, identifier: UUID, body: ReleaseEquipment):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.release_equipment(require_storage(), str(identifier), body))
-
-    @app.post('/api/v1/inventory/material-lists')
-    def add_material_list(request: Request, body: SaveMaterialList):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.save_material_list(require_storage(), None, body))
-
-    @app.put('/api/v1/inventory/material-lists/{identifier}')
-    def edit_material_list(request: Request, identifier: UUID, body: SaveMaterialList):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.save_material_list(require_storage(), str(identifier), body))
-
-    @app.post('/api/v1/inventory/registration-preview')
-    def preview_inventory(request: Request, body: RegistrationInventoryPreview):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.preview_registration_inventory(require_storage(), body))
-
-    @app.post('/api/v1/inventory/activities/{identifier}/correct')
-    def correct_stock(request: Request, identifier: UUID, body: ConfirmInventory):
-        require_session(request, mutation=True)
-        return domain_call(lambda: inventory.correct_stock(require_storage(), str(identifier), body))
+        raise HTTPException(410, 'Inventory tracking has been discontinued. Historical inventory data is preserved.')
 
     @app.get('/api/v1/lineage/{identifier}')
     def lineage(request: Request, identifier: UUID, ancestors: int = 1, descendants: int = 1):
@@ -989,3 +948,4 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
 
 
 app = create_app()
+

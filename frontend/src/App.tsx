@@ -228,7 +228,7 @@ export function App() {
       <div className="phone-menu-head"><strong>{phoneMenu === 'create' ? 'Quick Create' : 'Workspaces'}</strong>
         <button className="secondary" onClick={() => setPhoneMenu(null)}>Close</button></div>
       <div className="phone-menu-links">{phoneMenu === 'create' ? [
-        ['#/liquid-jars?create=from','Liquid Culture'],['#/liquid-syringes?create=from','New Syringe'],['#/agar?create=agar','Agar Plate'],['#/spawn?create=spawn','Spawn'],['#/grows?create=container','Fruiting Container'],
+        ['#/liquid-jars?create=from','Liquid Culture'],['#/liquid-syringes?create=receive','Receive Syringe'],['#/agar?create=agar','Agar Plate'],['#/spawn?create=spawn','Spawn'],['#/grows?create=container','Fruiting Container'],
       ].map(([href,label])=><a href={href} key={href}>{label}</a>) : pages.map(([id,label])=><a href={'#/'+id} key={id}>{label}</a>)}</div>
     </section>}
   </div>;

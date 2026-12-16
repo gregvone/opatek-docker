@@ -79,7 +79,7 @@ function Panel({ title, aside, children, className = '', hideHeading = false }: 
 
 const quickActions = [
   { ...recordActions.liquid, href: '#/liquid-jars?create=from', title: 'Liquid Culture', label: 'Create liquid culture jar' },
-  { href: '#/liquid-syringes?create=from', art: 'syringes', title: 'New Syringe', label: 'Draw liquid culture syringe' },
+  { href: '#/liquid-syringes?create=receive', art: 'syringes', title: 'Receive Syringe', label: 'Receive an external syringe' },
   { ...recordActions.agar, title: 'Agar Plate' },
   recordActions.spawn,
   { ...recordActions.fruiting, title: 'Fruiting Container' },

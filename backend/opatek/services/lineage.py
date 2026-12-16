@@ -21,7 +21,8 @@ CREATION_SOURCES = {
     'liquid': ({('liquid', 'ready'), ('agar', 'ready'), ('slant', 'saved')},
                'Choose a source eligible for this liquid culture form.'),
     'slant': ({('agar', 'ready')}, 'Choose a Ready agar culture.'),
-    'spawn': ({('liquid', 'ready')}, 'Choose a Ready liquid culture syringe.'),
+    'spawn': ({('liquid', 'ready'), ('agar', 'ready')},
+              'Choose a Ready liquid culture jar or syringe, or a Ready agar plate.'),
     'container': ({('spawn', 'ready')}, 'Choose a Ready spawn bag or jar.'),
 }
 SPAWN_FRUITING_FORMS = {'bag', 'jar', 'spawn bag', 'spawn jar'}
@@ -91,11 +92,14 @@ def validate_source(connection, source_id, strain_id, *, destination=None, desti
                 or (destination == 'container' and source['form'].casefold() not in SPAWN_FRUITING_FORMS)):
             raise StaleSetting(instruction)
     source_form = source['form'].casefold()
-    if destination == 'spawn' and source_form != 'syringe':
-        raise StaleSetting('Choose a Ready liquid culture syringe.')
+    if destination == 'spawn':
+        valid_liquid = source['culture_type'] == 'liquid' and source_form in {'jar', 'syringe'}
+        valid_agar = source['culture_type'] == 'agar' and source_form in {'plate', 'agar plate'}
+        if not (valid_liquid or valid_agar):
+            raise StaleSetting('Choose a Ready liquid culture jar or syringe, or a Ready agar plate.')
     if destination == 'liquid':
-        if destination_form == 'syringe' and (source['culture_type'], source_form) != ('liquid', 'jar'):
-            raise StaleSetting('Draw a syringe from a Ready liquid culture jar.')
+        if destination_form == 'syringe':
+            raise StaleSetting('Syringes can only be registered when received from outside the lab. Use the liquid culture jar directly.')
         if destination_form == 'jar' and source['culture_type'] == 'liquid' and source_form != 'syringe':
             raise StaleSetting('Choose Ready agar, a Ready liquid culture syringe, or a Saved culture slant.')
     return source
@@ -172,7 +176,7 @@ def _compatible_correction_source(connection, source_id, child_id):
         'agar': {'agar', 'liquid', 'spores'},
         'liquid': {'liquid', 'agar', 'slant'},
         'slant': {'agar'},
-        'spawn': {'liquid'},
+        'spawn': {'liquid', 'agar'},
         'container': {'spawn'},
     }.get(destination, set())
     if source['culture_type'] not in allowed:
@@ -180,8 +184,11 @@ def _compatible_correction_source(connection, source_id, child_id):
     source_form = (source['form'] or '').casefold()
     if destination == 'container' and source_form not in SPAWN_FRUITING_FORMS:
         raise StaleSetting('A fruiting container must keep a spawn bag or jar as its source.')
-    if destination == 'spawn' and source_form != 'syringe':
-        raise StaleSetting('A spawn record must keep a liquid culture syringe as its source.')
+    if destination == 'spawn':
+        valid_liquid = source['culture_type'] == 'liquid' and source_form in {'jar', 'syringe'}
+        valid_agar = source['culture_type'] == 'agar' and source_form in {'plate', 'agar plate'}
+        if not (valid_liquid or valid_agar):
+            raise StaleSetting('A spawn record must keep a Ready liquid culture jar or syringe, or a Ready agar plate, as its source.')
     if source['syringe_content'] == 'spores' and destination in CREATION_SOURCES:
         raise StaleSetting('A spore syringe is not a valid source for this operation.')
     if source['is_test_plate'] and destination != 'agar':

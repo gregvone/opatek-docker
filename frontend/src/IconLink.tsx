@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import './photo-links.css';
 
 export type LinkPhoto = 'plate' | 'liquid' | 'grain' | 'fruiting' | 'bench' | 'syringes' | 'spore-print' | 'slant'
-  | 'recipe-book' | 'reference-book' | 'records' | 'inventory' | 'observation' | 'snooze' | 'dismiss' | 'mark-ready'
+  | 'recipe-book' | 'reference-book' | 'records' | 'observation' | 'snooze' | 'dismiss' | 'mark-ready'
   | 'keep-growing' | 'camera' | 'settings' | 'conditions' | 'export' | 'lineage' | 'receive' | 'attention'
   | 'dark-box' | 'boom-room' | 'chill-box';
 
@@ -73,3 +73,4 @@ export function PhotoButton({ label, photo, className, disabled, onClick }: Butt
     {tooltip}
   </>;
 }
+

@@ -129,7 +129,7 @@ BATCH_ROWS = """
 """
 CONTAINER_ROWS = """
     SELECT r.id, COALESCE(c.container_code, r.code) AS code, r.kind, r.title AS name,
-           r.revision, r.archived_at, c.released_at,
+           r.revision, r.archived_at, r.created_at, c.released_at,
            c.batch_id, c.strain_id, c.lifecycle, c.location, c.recipe_id, c.ratio, recipe.name AS recipe_name,
            s.title AS strain_name, p.reference_id, i.cached_name AS reference_name,
            (SELECT id FROM culture_photo WHERE culture_id=r.id AND is_cover=1) AS cover_id,

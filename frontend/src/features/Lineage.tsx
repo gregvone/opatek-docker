@@ -4,6 +4,7 @@ import { request, message } from './client';
 import { type Culture } from './cultureTypes';
 import { blankSource, eligibleSource, SourceFields, type SourceLink } from './LineageSources';
 import { IconLink } from '../IconLink';
+import { RecordLink } from './RecordDetailLayout';
 import { recordPhoto } from '../linkPhotos';
 import { LineageDiagram, LineageTabs, focusLink, recordLabel, recordLink, type LineageEdge, type LineageGraph, type LineageRecord } from './LineageDiagram';
 
@@ -143,7 +144,7 @@ export function LineagePanel({ culture, cultures }: { culture: LineageRecord; cu
         <h2>Lineage Graph: {culture.code} {'\u00b7'} {graphFocus?.strain_name ?? culture.name}</h2>
         <p className="muted">Recorded sources and derivatives for {culture.name}.</p>
       </div>
-      <IconLink href={recordLink(culture)} label={'Open ' + culture.code} photo={recordPhoto(graphFocus ?? culture)} caption />
+      <RecordLink href={recordLink(culture)} label={'Open ' + culture.code} photo={recordPhoto(graphFocus ?? culture)} />
     </header>
     <div className="lineage-controls">
       <button className="secondary" aria-pressed={ancestors} onClick={() => setAncestors(value => !value)}>
@@ -176,8 +177,8 @@ export function LineagePanel({ culture, cultures }: { culture: LineageRecord; cu
         {selectedNode && selectedNode.id !== graph.focus && <p className="lineage-selection">
           <strong>{recordLabel(selectedNode)}</strong>
           <span className="lineage-selection-links">
-            <IconLink href={focusLink(selectedNode.id)} label="Focus lineage here" photo="lineage" caption />
-            <IconLink href={recordLink(selectedNode)} label={'Open ' + selectedNode.code} photo={recordPhoto(selectedNode)} caption />
+            <RecordLink href={focusLink(selectedNode.id)} label="Focus lineage here" photo="lineage" />
+            <RecordLink href={recordLink(selectedNode)} label={'Open ' + selectedNode.code} photo={recordPhoto(selectedNode)} />
           </span>
         </p>}
         {graph.limited && <p className="muted">View limit reached. Open a linked record to explore more.</p>}

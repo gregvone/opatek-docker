@@ -11,6 +11,7 @@ import { DeletePhoto } from './DeletePhoto';
 import { recipeLink } from './Recipes';
 import { LineagePanel } from './Lineage';
 import { IconLink } from '../IconLink';
+import { RecordAction, RecordLink, RecordDialog, RecordMetrics, RecordCover, RelatedRecords, LatestObservation, recordAge, type Metric } from './RecordDetailLayout';
 import { StatusChoices } from './StatusChoices';
 import { MaterialDecision } from './MaterialDialogs';
 import { ContaminationReport } from './ContaminationReport';
@@ -36,6 +37,7 @@ type Photo = { id: string; observation_id: string | null; imported_at: string; c
 type EventPhoto = { id: string; imported_at: string; caption?: string | null; captured_at?: string | null };
 export type Container = {
   kind: 'container';
+  created_at?: string;
   id: string; code: string; name: string; revision: number; strain_id: string;
   recipe_id: string | null; recipe_name: string | null; ratio: string | null;
   strain_name: string; location: string; lifecycle: ContainerState; archived_at: string | null;
@@ -47,13 +49,14 @@ export type Container = {
     new_value: ContainerState | null; reason: string; recorded_at: string }[];
 };
 export const containerLabels = { ...lifecycleLabels, ready: 'Ready to fruit' };
-const tabs = ['Overview', 'Timeline', 'Flushes & harvests', 'Environment', 'Observations', 'Photos', 'Lineage', 'History', 'Alerts'] as const;
+const tabs = ['Overview', 'Timeline', 'Flushes & harvests', 'Environment', 'Observations', 'Photos', 'Lineage', 'History', 'Alerts', 'Contamination'] as const;
 const photoPath = (id: string) => '/api/v1/culture-photos/' + id;
 export const grams = (amount: string | null) => amount === null ? 'No measurement' : amount + ' g';
 
 export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: string | null }) {
   const [item, setItem] = useState<Container | null>(null);
   const [tab, setTab] = useState<typeof tabs[number]>(tabs.includes(initialTab as typeof tabs[number]) ? initialTab as typeof tabs[number] : 'Overview');
+  const [action, setAction] = useState<'observation' | 'photo' | 'status' | 'archive' | 'flush' | null>(null);
   const [harvesting, setHarvesting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [pending, setPending] = useState(false);
@@ -84,6 +87,7 @@ export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: s
     try {
       setItem(await request<Container>(base + path, method, body));
       setNotice(success);
+      setAction(null);
       return true;
     } catch (error) {
       setError(message(error));
@@ -135,20 +139,33 @@ export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: s
     }
   }
 
-  return <section className="panel">
-    <div className="panel-heading"><h2>{item ? item.code + ' · ' + item.name : 'Container details'}</h2>
-      <IconLink href="#/grows" label="Back to containers" photo="fruiting" /></div>
-    <div className="settings-content">
-      {error && <div className="notice error" role="alert"><p>{error}</p>
+  const openAction = (value: typeof action) => { setError(''); setAction(value); };
+  const registrationDate = item?.created_at?.slice(0, 10) ?? item?.timeline.find(event => ['registration','registered','created'].includes(event.kind))?.event_date;
+  const measurements = item?.flushes.flatMap(f => f.harvests.filter(h => !h.superseded)) ?? [];
+  const total = (field: 'fresh_g' | 'dry_g') => {
+    const values = measurements.map(h => h[field]).filter((v): v is string => v !== null);
+    return values.length ? Number(values.reduce((sum, v) => sum + Number(v), 0).toFixed(3)) + ' g' : 'Not measured';
+  };
+  const metrics: Metric[] = item ? [
+    { label: 'Age', value: recordAge(registrationDate), photo:'records' },
+    { label: 'Flushes', value: item.flushes.length, photo:'fruiting' },
+    { label: 'Fresh harvest total', value: total('fresh_g'), photo:'fruiting' },
+    { label: 'Last observation', value: item.observations[0]?.observed_on ?? 'Not recorded', photo:'observation' }
+  ] : [];
+  return <section className="panel record-detail">
+    <div className="panel-heading record-header">
+      <RecordLink href="#/grows" label="Back to containers" photo="fruiting" />
+      <h2>{item ? item.strain_name + ' · ' + item.code : 'Container details'}</h2>
+      {item && <div className="record-status"><span className="badge" data-state={item.lifecycle}>{containerLabels[item.lifecycle]}</span>
+        {item.archived_at && <span className="badge neutral">Archived</span>}
+        {item.released_at && <span className="badge neutral">Container ID released</span>}</div>}
+    </div>
+      {error && !action && !harvesting && <div className="notice error" role="alert"><p>{error}</p>
         <button className="secondary" disabled={pending} onClick={() => { setError(''); setAttempt(n => n + 1); }}>Reload container</button></div>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {!item && !error && <p role="status">Loading container…</p>}
+
       {item && <>
-        <div className="record-hero-actions">
-          {!item.archived_at && <button className="secondary" onClick={() => setTab('Observations')}>Log observation</button>}
-          {!item.archived_at && <button className="secondary" onClick={() => setTab('Photos')}>Add photo</button>}
-        </div>
-        <ContaminationReport id={item.id} code={item.code} photos={item.photos} />
         {discarding && <MaterialDecision<Container> record={item} mode="discard" kind="container"
           close={() => setDiscarding(false)} saved={saved => {
             setItem(saved);
@@ -156,70 +173,52 @@ export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: s
             setNotice('Container discarded.');
           }} />}
         {!!item.review_required && <p className="notice" role="status">Source discarded. Review this container in Needs Attention before recording a spore print.</p>}
-        <RecordLabels ids={[item.id]} />
-        <div className="feature-toolbar"><span className="badge">{containerLabels[item.lifecycle]}</span>
-          {item.archived_at && <span className="badge neutral">Archived</span>}
-          {item.released_at && <span className="badge neutral">Container ID released</span>}
-          {item.lifecycle === 'fruiting' && !item.archived_at && !harvesting &&
-            <button disabled={pending} onClick={() => setHarvesting(true)}>Harvest</button>}
+
+        <div className="record-action-bar" aria-label="Record actions">
+          {!item.archived_at && <><RecordAction label="Log observation" photo="observation" primary disabled={pending} onClick={() => openAction('observation')} />
+            <RecordAction label="Add photo" photo="camera" disabled={pending} onClick={() => openAction('photo')} />
+            <RecordAction label="Record flush" photo="fruiting" disabled={pending} onClick={() => openAction('flush')} /></>}
+          {item.lifecycle === 'fruiting' && !item.archived_at && <RecordAction label="Record harvest" photo="fruiting" disabled={pending} onClick={() => { setError(''); setHarvesting(true); }} />}
+          {!!item.next_states.length && <RecordAction label="Change status" photo="mark-ready" disabled={pending} onClick={() => openAction('status')} />}
+          <RecordLabels ids={[item.id]} graphic />
+          <RecordAction label="Contamination" photo="attention" disabled={pending} onClick={() => setTab('Contamination')} />
+          <details className="record-more"><summary>More actions</summary><div>
+            <RecordAction label={item.archived_at ? 'Restore visibility' : 'Archive record'} photo="records" disabled={pending} onClick={() => openAction('archive')} />
+          </div></details>
         </div>
-        {harvesting && <FinishHarvestForm item={item} pending={pending}
-          cancel={() => setHarvesting(false)}
-          submit={async (query, photo, moreFlushes) => {
-            const saved = await mutate('/harvest?' + query, 'POST', photo,
-              moreFlushes ? 'Harvest saved. Container is Ready to fruit.' : 'Harvest saved. Container ID released.');
-            if (saved) {
-              setHarvesting(false);
-              setTab('Flushes & harvests');
-            }
-          }} />}
         <div className="tabs" aria-label="Container details views">{tabs.map(view =>
           <button key={view} className={view === tab ? 'selected' : ''} aria-pressed={view === tab}
             disabled={pending || harvesting} onClick={() => setTab(view)}>{view}</button>)}</div>
-        {!harvesting && tab === 'Overview' && <>
-          <dl className="culture-details">
-            <dt>Strain</dt><dd><IconLink href={'#/collection?strain=' + item.strain_id} label={item.strain_name} photo="reference-book" caption /></dd>
-            {item.recipe_id && <><dt>Substrate mix</dt><dd><IconLink
-              href={recipeLink('substrate', item.recipe_id)} label={item.recipe_name ?? 'Open recipe'} photo="recipe-book" caption /></dd>
-              <dt>Source-to-substrate ratio</dt><dd>{item.ratio}</dd></>}
-            <dt>Location</dt><dd>{item.location || 'Unspecified'}</dd>
-          </dl>
-          {!!item.next_states.length && <form className="culture-action" onSubmit={event => {
-            event.preventDefault();
-            const selected = new FormData(event.currentTarget).get('lifecycle');
-            const lifecycle = item.next_states.find(state => state === selected);
-            if (lifecycle === 'discarded') setDiscarding(true);
-            else if (lifecycle && window.confirm('Change this container to ' + containerLabels[lifecycle] + '?')) {
-              void mutate('/lifecycle', 'PUT', { lifecycle, confirmed: true, revision: item.revision }, 'Container status updated.');
-            }
-          }}>
-            <fieldset disabled={pending}><legend>Change container status</legend>
-              <StatusChoices key={item.revision} label="New status" name="lifecycle"
-                options={item.next_states} labels={containerLabels} />
-              <button type="submit">Confirm status change</button>
-            </fieldset>
-          </form>}
-          <form className="culture-action" onSubmit={async event => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const archived = !item.archived_at;
-            if (!window.confirm(archived ? 'Archive this container and retain its records?' : 'Restore this container to view?')) return;
-            const reason = new FormData(form).get('reason');
-            if (await mutate('/archive', 'PUT', { archived, reason, confirmed: true, revision: item.revision },
-              archived ? 'Container archived.' : 'Container returned to view.')) form.reset();
-          }}>
-            <fieldset disabled={pending}><legend>{item.archived_at ? 'Restore visibility' : 'Manual archive'}</legend>
-              <label className="field">Reason<input name="reason" maxLength={500} required /></label>
-              <button className="secondary" type="submit">{item.archived_at ? 'Restore visibility' : 'Archive container'}</button>
-            </fieldset>
-          </form>
-        </>}
-        {!harvesting && tab === 'Environment' && <ContainerConditions id={item.id} flushes={item.flushes} />}
-        {!harvesting && tab === 'Alerts' && <MaterialAlerts identifier={item.id} />}
-        {!harvesting && tab === 'Timeline' && <ContainerTimeline item={item} />}
-        {!harvesting && tab === 'Flushes & harvests' && <Harvests item={item} pending={pending} save={save}
-          onPhotoSaved={saved => setItem(saved)} />}
-        {!harvesting && tab === 'Observations' && <>
+
+        <div className="settings-content record-content">
+          {tab === 'Overview' && <>
+            <div className="record-overview">
+              <RecordCover photos={item.photos} coverId={item.cover_id} code={item.code} fallback="fruiting" onPhotos={() => setTab('Photos')} />
+              <div className="record-detail-facts"><RecordMetrics metrics={metrics} />
+                <dl className="culture-details">
+                  <dt>Record name</dt><dd>{item.name}</dd>
+                  <dt>Strain</dt><dd>{item.strain_name}</dd>
+                  {registrationDate && <><dt>Registered</dt><dd>{registrationDate}</dd></>}
+                  {item.recipe_id && <><dt>Substrate ratio</dt><dd>{item.ratio || 'Unspecified'}</dd></>}
+                  <dt>Location</dt><dd>{item.location || 'Unspecified'}</dd>
+                  <dt>Dry harvest total</dt><dd>{total('dry_g')}</dd>
+                </dl>
+              </div>
+            </div>
+            <div className="record-overview-bottom">
+              <RelatedRecords id={item.id} revision={item.revision}>
+                <RecordLink href={'#/collection?strain=' + item.strain_id} label={item.strain_name} photo="reference-book" />
+                {item.recipe_id && <RecordLink href={recipeLink('substrate', item.recipe_id)} label={item.recipe_name ?? 'Substrate recipe'} photo="recipe-book" />}
+              </RelatedRecords>
+              <LatestObservation observation={item.observations[0]} onView={() => setTab('Observations')} />
+            </div>
+          </>}
+        {tab === 'Environment' && <ContainerConditions id={item.id} flushes={item.flushes} />}
+        {tab === 'Alerts' && <MaterialAlerts identifier={item.id} />}
+        {tab === 'Timeline' && <ContainerTimeline item={item} />}
+        {tab === 'Flushes & harvests' && <Harvests item={item} pending={pending} save={save}
+          onPhotoSaved={saved => setItem(saved)} onRecordFlush={() => openAction('flush')} />}
+        {tab === 'Observations' && <>
           {item.observations.length ? <ol className="culture-history">{item.observations.map(observation =>
             <li key={observation.id}><h3>{observation.observed_on}</h3>
               {observation.observed_percent !== null && <p>Observed progress {observation.observed_percent}%</p>}
@@ -229,25 +228,9 @@ export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: s
               {item.photos.filter(photo => photo.observation_id === observation.id).map(photo =>
                 <IconLink key={photo.id} href={photoPath(photo.id)} target="_blank" rel="noreferrer" label="Open observation photo" photo="camera" />)}
             </li>)}</ol> : <p>No observations recorded yet.</p>}
-          {!item.archived_at && <form className="culture-action" onSubmit={event => void observe(event)}>
-            <fieldset disabled={pending}><legend>Add an observation</legend>
-              <div className="form-grid">
-                <label className="field">Observed on<input name="observed_on" type="date" required /></label>
-                <label className="field">Observed percent (optional)<input name="observed_percent" type="number" min={0} max={100} /></label>
-              </div>
-              <div className="field"><label htmlFor="container-observation">Observation note</label>
-                <textarea id="container-observation" name="note" maxLength={10000} rows={3} /></div>
-              <div className="form-grid">
-                <label className="field">Measurement name<input name="metric" maxLength={80} /></label>
-                <label className="field">Amount<input name="amount" type="number" step="0.0001" /></label>
-                <label className="field">Unit<input name="unit" maxLength={40} /></label>
-              </div>
-              <p className="muted">Observations leave the container status as it is.</p>
-              <button type="submit">Save observation</button>
-            </fieldset>
-          </form>}
+          {!item.archived_at && <RecordAction label="Log observation" photo="observation" disabled={pending} onClick={() => openAction('observation')} />}
         </>}
-        {!harvesting && tab === 'Photos' && <>
+        {tab === 'Photos' && <>
           <PhotoComparison photos={item.photos} />
           <h3>Lab photos</h3>
           {item.photos.length ? <div className="culture-photo-grid">{item.photos.map((photo, index) =>
@@ -264,7 +247,53 @@ export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: s
                 alt={'Lab photo ' + (index + 1) + ' of ' + item.code} disabled={pending}
                 onDelete={() => void mutate('/photos/' + photo.id, 'DELETE', undefined, 'Photo deleted.')} />}
             </article>)}</div> : <p>No lab photos attached.</p>}
-          {!item.archived_at && <form className="culture-action" onSubmit={event => void attach(event)}>
+          {!item.archived_at && <RecordAction label="Add photo" photo="camera" disabled={pending} onClick={() => openAction('photo')} />}
+        </>}
+        {tab === 'Contamination' && <ContaminationReport id={item.id} code={item.code} photos={item.photos} />}
+        {tab === 'Lineage' && <LineagePanel culture={item} cultures={[]} />}
+        {tab === 'History' && <ol className="culture-history">
+          {item.history.map(event => <li key={event.revision}>
+            <h3>{event.action === 'lifecycle' && event.previous_value && event.new_value
+              ? containerLabels[event.previous_value] + ' → ' + containerLabels[event.new_value]
+              : event.action === 'archive' ? 'Archived' : 'Visibility restored'}</h3>
+            <p>{new Date(event.recorded_at).toLocaleString()}</p>
+            {event.reason && <p className="preserve-text">{event.reason}</p>}
+          </li>)}
+          <li><h3>Registered</h3></li>
+        </ol>}
+
+        </div>
+        {harvesting && <RecordDialog title="Record harvest" close={() => setHarvesting(false)} pending={pending} error={error}><FinishHarvestForm item={item} pending={pending}
+          cancel={() => setHarvesting(false)}
+          submit={async (query, photo, moreFlushes) => {
+            const saved = await mutate('/harvest?' + query, 'POST', photo,
+              moreFlushes ? 'Harvest saved. Container is Ready to fruit.' : 'Harvest saved. Container ID released.');
+            if (saved) {
+              setHarvesting(false);
+              setTab('Flushes & harvests');
+            }
+          }} /></RecordDialog>}
+
+        {action && <RecordDialog title={{observation:'Log observation',photo:'Add photo',status:'Change status',archive:item.archived_at ? 'Restore visibility' : 'Archive record',flush:'Record a flush'}[action]}
+          pending={pending} error={error} close={() => setAction(null)}>
+          {action === 'observation' && !item.archived_at && <form className="culture-action" onSubmit={event => void observe(event)}>
+            <fieldset disabled={pending}><legend>Add an observation</legend>
+              <div className="form-grid">
+                <label className="field">Observed on<input name="observed_on" type="date" required /></label>
+                <label className="field">Observed percent (optional)<input name="observed_percent" type="number" min={0} max={100} /></label>
+              </div>
+              <div className="field"><label htmlFor="container-observation">Observation note</label>
+                <textarea id="container-observation" name="note" maxLength={10000} rows={3} /></div>
+              <div className="form-grid">
+                <label className="field">Measurement name<input name="metric" maxLength={80} /></label>
+                <label className="field">Amount<input name="amount" type="number" step="0.0001" /></label>
+                <label className="field">Unit<input name="unit" maxLength={40} /></label>
+              </div>
+              <p className="muted">Observations leave the container status as it is.</p>
+              <button type="submit">Save observation</button>
+            </fieldset>
+          </form>}
+          {action === 'photo' && !item.archived_at && <form className="culture-action" onSubmit={event => void attach(event)}>
             <fieldset disabled={pending}><legend>Attach a lab photo</legend>
               <label className="field">Photo file<input name="photo" type="file" required accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                 onChange={() => setPhotoId(newRequestId())} /></label>
@@ -278,20 +307,48 @@ export function ContainerDetail({ id, initialTab }: { id: string; initialTab?: s
               <button type="submit">Save photo</button>
             </fieldset>
           </form>}
-        </>}
-        {!harvesting && tab === 'Lineage' && <LineagePanel culture={item} cultures={[]} />}
-        {!harvesting && tab === 'History' && <ol className="culture-history">
-          {item.history.map(event => <li key={event.revision}>
-            <h3>{event.action === 'lifecycle' && event.previous_value && event.new_value
-              ? containerLabels[event.previous_value] + ' → ' + containerLabels[event.new_value]
-              : event.action === 'archive' ? 'Archived' : 'Visibility restored'}</h3>
-            <p>{new Date(event.recorded_at).toLocaleString()}</p>
-            {event.reason && <p className="preserve-text">{event.reason}</p>}
-          </li>)}
-          <li><h3>Registered</h3></li>
-        </ol>}
+          {action === 'status' && !!item.next_states.length && <form className="culture-action" onSubmit={event => {
+            event.preventDefault();
+            const selected = new FormData(event.currentTarget).get('lifecycle');
+            const lifecycle = item.next_states.find(state => state === selected);
+            if (lifecycle === 'discarded') { setAction(null); setDiscarding(true); }
+            else if (lifecycle && window.confirm('Change this container to ' + containerLabels[lifecycle] + '?')) {
+              void mutate('/lifecycle', 'PUT', { lifecycle, confirmed: true, revision: item.revision }, 'Container status updated.');
+            }
+          }}>
+            <fieldset disabled={pending}><legend>Change container status</legend>
+              <StatusChoices key={item.revision} label="New status" name="lifecycle"
+                options={item.next_states} labels={containerLabels} />
+              <button type="submit">Confirm status change</button>
+            </fieldset>
+          </form>}
+          {action === 'archive' && <form className="culture-action" onSubmit={async event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const archived = !item.archived_at;
+            if (!window.confirm(archived ? 'Archive this container and retain its records?' : 'Restore this container to view?')) return;
+            const reason = new FormData(form).get('reason');
+            if (await mutate('/archive', 'PUT', { archived, reason, confirmed: true, revision: item.revision },
+              archived ? 'Container archived.' : 'Container returned to view.')) form.reset();
+          }}>
+            <fieldset disabled={pending}><legend>{item.archived_at ? 'Restore visibility' : 'Manual archive'}</legend>
+              <label className="field">Reason<input name="reason" maxLength={500} required /></label>
+              <button className="secondary" type="submit">{item.archived_at ? 'Restore visibility' : 'Archive container'}</button>
+            </fieldset>
+          </form>}
+          {action === 'flush' && !item.archived_at && <form className="culture-action" onSubmit={async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (await save('/flushes', Object.fromEntries(new FormData(form)), 'Flush recorded.')) { form.reset(); setTab('Flushes & harvests'); }
+    }}>
+      <fieldset disabled={pending}><legend>Record a flush</legend>
+        <label className="field">Flush start date<input name="started_on" type="date" required /></label>
+        <label className="field">Flush note<input name="note" maxLength={10000} /></label>
+        <button type="submit">Save flush</button>
+      </fieldset>
+    </form>}
+        </RecordDialog>}
       </>}
-    </div>
   </section>;
 }
 
@@ -372,8 +429,8 @@ function FinishHarvestForm({ item, pending, cancel, submit }: {
   </form>;
 }
 
-function Harvests({ item, pending, save, onPhotoSaved }: {
-  item: Container; pending: boolean; save: Save; onPhotoSaved: (item: Container) => void;
+function Harvests({ item, pending, save, onPhotoSaved, onRecordFlush }: {
+  item: Container; pending: boolean; save: Save; onPhotoSaved: (item: Container) => void; onRecordFlush: () => void;
 }) {
   const [printFlush, setPrintFlush] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ flush: Flush; original?: Harvest } | null>(null);
@@ -428,17 +485,7 @@ function Harvests({ item, pending, save, onPhotoSaved }: {
         {editor?.flush.id === flush.id && <HarvestForm key={editor.original?.id ?? flush.id} flush={flush}
           original={editor.original} pending={pending} save={save} onClose={() => setEditor(null)} />}
       </li>)}</ol> : <p>No flushes recorded yet.</p>}
-    {!item.archived_at && <form className="culture-action" onSubmit={async event => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      if (await save('/flushes', Object.fromEntries(new FormData(form)), 'Flush recorded.')) form.reset();
-    }}>
-      <fieldset disabled={pending}><legend>Record a flush</legend>
-        <label className="field">Flush start date<input name="started_on" type="date" required /></label>
-        <label className="field">Flush note<input name="note" maxLength={10000} /></label>
-        <button type="submit">Save flush</button>
-      </fieldset>
-    </form>}
+    {!item.archived_at && <RecordAction label="Record flush" photo="fruiting" disabled={pending} onClick={onRecordFlush} />}
   </>;
 }
 

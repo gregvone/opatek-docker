@@ -1,5 +1,4 @@
 import { IconLink, type LinkPhoto } from './IconLink';
-import { Workflows } from './features/Workflows';
 import { AcInfinitySettings, BoomRoom } from './features/BoomRoom';
 import { StorageBox } from './features/StorageBox';
 import { LabelSettings } from './features/RecordLabels';
@@ -13,7 +12,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Collection } from './features/Collection';
 import { Cultures } from './features/Cultures';
 import { LineageWorkspace } from './features/Lineage';
-import { Inventory } from './features/Inventory';
 import { ContaminationHistory } from './features/ContaminationHistory';
 import { getHealth, getStorage, getSession, appearanceRequest, type Appearance, type StorageSummary } from './api';
 import { BackupRestore } from './features/BackupRestore';
@@ -23,29 +21,28 @@ const pages = [
   ['dark-box', 'Dark Box', ''],
   ['boom-room', 'Boom Room', 'Fruiting containers and tent conditions.'],
   ['chill-box', 'Chill Box', ''],
+  ['grows', 'Grows', 'From individual containers to measured harvests.'],
   [cultureRoutes.agar, cultureTypes.agar, 'Register and view agar records.'],
   ['liquid-jars', 'Liquid Culture Jars', 'Track jar capacity and remaining liquid.'],
   ['liquid-syringes', 'Syringes', 'Track liquid culture and spore syringes.'],
   [cultureRoutes.spores, 'Spores/Slants', 'View saved spore prints and culture slants.'],
   [cultureRoutes.spawn, cultureTypes.spawn, 'Register and view spawn records.'],
   ['collection', 'My Collection', 'Manage strain profiles and see photos from linked records.'],
-  ['inventory', 'Inventory', 'Materials, equipment, and their movement through your lab.'],
   ['recipes', 'Recipes', 'Save mixes and compare recorded harvests.'],
-  ['grows', 'Grows & Harvests', 'From individual containers to measured harvests.'],
   ['lineage', 'Lineage & Provenance', 'Trace records back to their sources.'],
   ['contamination-history', 'Contamination History', 'Search reported incidents, discard history, and test outcomes.'],
-  ['workflows', 'Lab Workflows', 'Create and receive lab records, then review their sources and history.'],
   ['settings', 'Settings', ''],
 ] as const;
 type PageId = typeof pages[number][0];
 const workspacePhotos: Record<PageId, LinkPhoto> = {
   'dark-box': 'dark-box', 'boom-room': 'boom-room', 'chill-box': 'chill-box',
   'command-center': 'bench', agar: 'plate', 'liquid-jars': 'liquid', 'liquid-syringes': 'syringes',
-  'spore-prints': 'slant', spawn: 'grain', collection: 'plate', inventory: 'grain',
-  recipes: 'recipe-book', grows: 'fruiting', lineage: 'grain', workflows: 'plate',
+  'spore-prints': 'slant', spawn: 'grain', collection: 'plate',
+  recipes: 'recipe-book', grows: 'fruiting', lineage: 'grain',
   'contamination-history': 'plate',
   settings: 'bench',
 };
+const retiredWorkspaces = new Set(['inventory', 'workflows']);
 const readLocation = () => window.location.hash.slice(2);
 
 function Panel({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
@@ -62,8 +59,9 @@ export function App() {
   const [location, setLocation] = useState(readLocation);
   const [phoneMenu, setPhoneMenu] = useState<'more' | 'create' | null>(null);
   const [pageRoute, routeQuery] = location.split('?');
-  const route = pageRoute || 'command-center';
-  const routeParams = new URLSearchParams(routeQuery);
+  const retiredWorkspace = retiredWorkspaces.has(pageRoute);
+  const route = retiredWorkspace ? 'command-center' : pageRoute || 'command-center';
+  const routeParams = new URLSearchParams(retiredWorkspace ? undefined : routeQuery);
   const create = routeParams.get('create');
   const culturePreset = create === 'agar' || create === 'liquid' || create === 'spawn' ? create : undefined;
   const [connection, setConnection] = useState('checking');
@@ -96,6 +94,9 @@ export function App() {
   const headingPhoto = workspacePhotos[workspaceRoute as PageId] ?? (route === cultureRoutes.liquid ? 'liquid' : 'plate');
   const collapsed = appearance?.sidebar_collapsed ?? false;
   useEffect(() => { const changed = () => { setLocation(readLocation()); setPhoneMenu(null); }; window.addEventListener('hashchange', changed); return () => window.removeEventListener('hashchange', changed); }, []);
+  useEffect(() => {
+    if (retiredWorkspace) window.location.replace('#/command-center');
+  }, [retiredWorkspace]);
   useEffect(() => {
     document.title = `${page?.[1] ?? 'Page not found'} · Opa TEK`;
     if (firstRoute.current) firstRoute.current = false;
@@ -139,7 +140,6 @@ export function App() {
     sourceId={routeParams.get('source')} preset={culturePreset} initialCulture={routeParams.get('record')}
     onChanged={() => setAttempt(x => x + 1)}/>;
   else if (route === 'collection') content = <Collection selectedId={routeParams.get('strain')} onChanged={() => setAttempt(x => x + 1)}/>;
-  else if (route === 'inventory') content = <Inventory key={location} showHistory={routeParams.get('history') === '1'}/>;
   else if (route === 'recipes') content = <Recipes key={location} initialCategory={routeParams.get('category')}
     selected={routeParams.get('recipe')} />;
   else if (route === 'boom-room') content = <BoomRoom />;
@@ -152,7 +152,6 @@ export function App() {
   }
   else if (route === 'lineage') content = <LineageWorkspace key={location} initialCulture={routeParams.get('culture') ?? ''}/>;
   else if (route === 'contamination-history') content = <ContaminationHistory key={location}/>;
-  else if (route === 'workflows') content = <Workflows/>;
   else if (route === 'settings') content = <Panel title="Workspace Settings">
     <Tabs items={['Appearance', 'Reminders', 'Integrations', 'Data & Backups', 'Help & Credits']}
       active={settingsTab} onChange={setSettingsTab}/>
@@ -233,3 +232,4 @@ export function App() {
     </section>}
   </div>;
 }
+

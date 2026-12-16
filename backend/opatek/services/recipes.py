@@ -55,6 +55,19 @@ class NewRecipe(BaseModel):
         return self
 
 
+class EditRecipe(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    mix: str = Field(default='', max_length=10000)
+    measurements: RecipeMeasurements | None = None
+
+    @model_validator(mode='after')
+    def require_contents(self):
+        if not self.mix and self.measurements is None:
+            raise ValueError('Enter ingredients and a batch yield, or supply recipe text.')
+        return self
+
+
 def read_recipe(row):
     recipe = dict(row)
     recipe.pop('measurements_added', None)
@@ -106,6 +119,27 @@ def add_measurements(database, identifier, command):
             raise StaleSetting('This recipe is no longer available.')
         if row['measurements'] != measurements:
             raise StaleSetting('Measurements were already added to this recipe. Reload Recipes to see them.')
+        return read_recipe(row)
+
+
+def edit_recipe(database, identifier, command):
+    command = EditRecipe.model_validate(command)
+    fields = command.model_dump(mode='json', exclude={'measurements'})
+    measurements = command.measurements
+    fields['measurements'] = measurements.model_dump_json(by_alias=True) if measurements else None
+    fields['id'] = identifier
+    with database.write() as connection:
+        connection.execute(text("""
+            UPDATE recipe
+            SET name=:name, mix=:mix, measurements=:measurements,
+                measurements_added=CASE WHEN measurements IS NULL AND :measurements IS NOT NULL THEN 1 ELSE measurements_added END
+            WHERE id=:id
+        """), fields)
+        row = connection.execute(text("""
+            SELECT id, category, name, mix, measurements FROM recipe WHERE id=:id
+        """), fields).mappings().one_or_none()
+        if row is None:
+            raise StaleSetting('This recipe is no longer available.')
         return read_recipe(row)
 
 

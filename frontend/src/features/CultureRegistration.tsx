@@ -1,12 +1,10 @@
 import { newRequestId } from '../browser';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { message, request, type Strain } from './client';
 
 import { cultureRoute, cultureTypes, syringeLabels, type Culture, type CulturePreset, type CultureType, type LiquidForm } from './cultureTypes';
 import { blankSource, creationSourceInstructions, eligibleCreationSource, sourceOption, SourceFields, type SourceLink } from './LineageSources';
 import { recipeCategories, type Recipe } from './Recipes';
-import { InventoryReview, RegistrationInventory } from './RegistrationInventory';
-import type { InventoryPreview, RegistrationInventory as InventoryEffects } from './inventoryTypes';
 import { IconLink } from '../IconLink';
 import { recordPhoto } from '../linkPhotos';
 
@@ -76,13 +74,7 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
   const liquidParent = selectedParents.find(item => item.culture_type === 'liquid');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [inventory, setInventory] = useState<InventoryEffects | null>(null);
-  const [review, setReview] = useState<{
-    payload: Record<string, unknown>; preview: InventoryPreview; count: number; links: string[];
-  } | null>(null);
-  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [printLabels, setPrintLabels] = useState(false);
-  useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
 
   async function save(payload: Record<string, unknown>) {
     if (pending) return;
@@ -125,23 +117,7 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
       ...(parent ? { origin: 'Created from ' + parent.code, name: String(fields.name).trim() || parent.strain_name } : {}),
       sources: sources.map(({ source_id, certainty, evidence }) => ({ source_id, certainty, evidence })),
       strain_id: chosenStrain?.id,
-      ...(inventory ? { inventory } : {}),
     };
-    if (inventory) {
-      setPending(true);
-      setError('');
-      try {
-        const preview = await request<InventoryPreview>('inventory/registration-preview', 'POST', {
-          request_id: requestId, inventory,
-        });
-        setReview({ payload, preview, count, links });
-      } catch (error) {
-        setError(message(error));
-      } finally {
-        setPending(false);
-      }
-      return;
-    }
     if (count > 1 || links.length) {
       const summary = 'Register ' + count + (count === 1 ? ' physical culture' : ' separate physical cultures')
         + (links.length ? ' with these sources?\n' + links.join('\n') : ' with these details?');
@@ -153,7 +129,7 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
   return <section className="panel" aria-labelledby="register-cultures">
     <div className="panel-heading"><h2 id="register-cultures" tabIndex={-1}>{heading}</h2></div>
     <form className="entry-form" onSubmit={event => void submit(event)} aria-busy={pending}>
-      <fieldset disabled={pending || !!review}>
+      <fieldset disabled={pending}>
         <legend className="sr-only">Culture registration details</legend>
         {derived && (initialSource ? <p>Source material <IconLink
           href={cultureRoute(initialSource.culture_type) + '?record=' + encodeURIComponent(initialSource.id)} label={sourceOption(initialSource)} photo={recordPhoto(initialSource)} caption /></p> : <div className="field">
@@ -264,25 +240,15 @@ export function CultureRegistration({ strains, type, fixedType, cultures, initia
           <p className="muted">Saving this transfer marks the source agar {selectedParents.filter(item =>
             item.culture_type === 'agar').length === 1 ? 'plate' : 'plates'} as Discarded.</p>}
         {!isSlant && <>
-          <RegistrationInventory onChange={setInventory} />
           <p className="muted">Each item gets its own permanent ID. A bulk registration uses these details for every item.</p>
         </>}
         <label className="check-field"><input type="checkbox" checked={printLabels} onChange={event => setPrintLabels(event.target.checked)} />Print labels after saving</label>
-        <div className="form-actions"><button type="submit" disabled={derived && !parent}>{pending ? 'Working…' : inventory ? 'Review registration' : action}</button>
+        <div className="form-actions"><button type="submit" disabled={derived && !parent}>{pending ? 'Working…' : action}</button>
           <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
         </div>
       </fieldset>
-      {review && <section className="inventory-review" aria-label="Review inventory effects">
-        <h3 ref={reviewHeading} tabIndex={-1}>Review inventory effects</h3>
-        <p>Register {review.count} {review.count === 1 ? 'culture' : 'cultures'}.</p>
-        {!!review.links.length && <p>Sources: {review.links.join(', ')}</p>}
-        <InventoryReview preview={review.preview} />
-        <div className="form-actions">
-          <button type="button" disabled={pending} onClick={() => void save(review.payload)}>Confirm registration</button>
-          <button type="button" disabled={pending} className="secondary" onClick={() => { setReview(null); setError(''); }}>Edit details</button>
-        </div>
-      </section>}
       {error && <p className="notice error" role="alert">{error}</p>}
     </form>
   </section>;
 }
+

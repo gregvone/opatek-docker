@@ -6,7 +6,7 @@ import '@fontsource/manrope/600.css';
 import './styles.css';
 import './workspace-theme.css';
 import './features/dashboard-visual.css';
-import './features/workflows.css';
 import './graphic-overhaul.css';
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+

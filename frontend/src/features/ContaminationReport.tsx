@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
+import { newRequestId } from '../browser';
 import { message, request } from './client';
+import { RecordAction, RecordDialog, RecordLink } from './RecordDetailLayout';
+import { recordPhoto } from '../linkPhotos';
 
 type Incident = { id: string; record_id: string; observed_on: string; stage_at_detection: string;
   assessment: 'suspected' | 'confirmed'; outcome: string; revision: number; note: string;
@@ -9,7 +12,7 @@ type Data = { items: Incident[]; related: { sources: Related[]; descendants: Rel
 const localDate = () => {
   const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
-const newId = () => crypto.randomUUID();
+const newId = newRequestId;
 
 export function ContaminationReport({ id, code, photos }: {
   id: string; code: string; photos: { id: string; imported_at?: string }[];
@@ -43,12 +46,12 @@ export function ContaminationReport({ id, code, photos }: {
   const href = (item: Related) => item.kind === 'container' ? '#/grows?container=' + item.id : '#/cultures?record=' + item.id;
   return <section className="culture-action contamination-reports" aria-label="Contamination reports">
     <div className="panel-heading"><h3>Contamination</h3>
-      <button className="secondary" disabled={pending} onClick={() => { setOpen(v => !v); setDate(active?.observed_on ?? localDate());
+      <RecordAction label={active ? 'Update report' : 'Report contamination'} photo="attention" disabled={pending} onClick={() => { setOpen(true); setError(''); setDate(active?.observed_on ?? localDate());
         if (active) { setAssessment(active.assessment); setNote(active.note); setPhoto(active.evidence_photo_id ?? ''); }
-      }}>{active ? 'Update report' : 'Report contamination'}</button></div>
+      }} /></div>
     {error && <p className="notice error" role="alert">{error} <button className="secondary" onClick={() => setAttempt(v => v + 1)}>Reload</button></p>}
     {notice && <p className="notice" role="status">{notice}</p>}
-    {open && <form className="settings-content" onSubmit={submit}>
+    {open && <RecordDialog title={active ? "Update contamination report" : "Report contamination"} pending={pending} error={error} close={() => setOpen(false)}><form className="settings-content" onSubmit={submit}>
       <label>Observed on<input type="date" required value={date} disabled={pending} onChange={e => setDate(e.target.value)} /></label>
       <label>Assessment<select value={assessment} disabled={pending} onChange={e => setAssessment(e.target.value as typeof assessment)}>
         <option value="suspected">Suspected</option><option value="confirmed">Confirmed</option></select></label>
@@ -58,7 +61,7 @@ export function ContaminationReport({ id, code, photos }: {
       <label>Notes<textarea value={note} maxLength={10000} disabled={pending} onChange={e => setNote(e.target.value)} /></label>
       <div className="feature-toolbar"><button disabled={pending}>{active ? 'Save report' : 'Submit report'}</button>
         <button className="secondary" type="button" disabled={pending} onClick={() => setOpen(false)}>Cancel</button></div>
-    </form>}
+    </form></RecordDialog>}
     {data?.items.map(item => <article className="incident-item" key={item.id}>
       <h4>{item.assessment === 'confirmed' ? 'Confirmed' : 'Suspected'} · Observed {item.observed_on}</h4>
       <p>Stage at detection: {item.stage_at_detection} · {item.outcome === 'still_monitoring' ? 'Still monitoring'
@@ -68,7 +71,7 @@ export function ContaminationReport({ id, code, photos }: {
       {data.related && (['sources', 'descendants', 'shared_source'] as const).map(group => {
         const entries = data.related[group]; if (!entries.length) return null;
         const title = group === 'shared_source' ? 'Share a direct source (review lead)' : group === 'sources' ? 'Direct sources' : 'Direct descendants';
-        return <div key={group}><h4>{title}</h4><ul>{entries.map(record => <li key={record.id}><a href={href(record)}>{record.code} · {record.name}</a></li>)}</ul></div>;
+        return <div key={group}><h4>{title}</h4><ul>{entries.map(record => <li key={record.id}><RecordLink href={href(record)} label={record.code + ' · ' + record.name} photo={recordPhoto({ kind: record.kind, code: record.code })} /></li>)}</ul></div>;
       })}
       <details><summary>Incident history ({item.events.length})</summary><ol>{item.events.map(event => <li key={event.recorded_at + event.action}>{event.action} · {new Date(event.recorded_at).toLocaleString()}</li>)}</ol></details>
     </article>)}

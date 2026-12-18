@@ -75,7 +75,7 @@ NEXT_STATES = {
     'ready': ('pinning', 'fruiting', 'discarded'),
     'pinning': ('fruiting', 'discarded'),
     'fruiting': ('completed', 'discarded'),
-    'completed': (),
+    'completed': ('ready',),
     'discarded': (),
 }
 
@@ -112,7 +112,22 @@ class NewHarvest(GrowInput):
         return self
 
 
+class EditHarvest(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, allow_inf_nan=False)
+    occurred_on: date
+    fresh_g: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=3)
+    dry_g: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=3)
+    note: str = Field(default='', max_length=10000)
+
+    @model_validator(mode='after')
+    def require_measurement(self):
+        if self.fresh_g is None and self.dry_g is None:
+            raise ValueError('Enter a measured fresh or dry mass.')
+        return self
+
+
 class FinishHarvest(NewHarvest):
+    fresh_g: Decimal = Field(ge=0, max_digits=12, decimal_places=3)
     revision: int = Field(ge=1)
     more_flushes: bool
 
@@ -141,7 +156,8 @@ CONTAINER_ROWS = """
 """
 CURRENT_HARVESTS = """
     SELECT h.* FROM harvest h
-    WHERE NOT EXISTS (SELECT 1 FROM harvest replacement WHERE replacement.correction_of=h.id)
+    WHERE h.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM harvest replacement WHERE replacement.correction_of=h.id AND replacement.deleted_at IS NULL)
 """
 
 
@@ -162,7 +178,7 @@ def get_container_row(connection, identifier):
 
 def _summary(batch, states, fresh, dry):
     return {**batch, 'states': states, 'container_count': sum(states.values()),
-            'status': 'empty' if not states else 'active' if any(NEXT_STATES[s] for s in states) else 'completed',
+            'status': 'empty' if not states else 'completed' if all(s in ('completed', 'discarded') for s in states) else 'active',
             'fresh_g': _grams(fresh), 'dry_g': _grams(dry)}
 
 
@@ -485,11 +501,14 @@ def _flushes(connection, identifier):
     """), {'id': identifier}).mappings()}
     for row in connection.execute(text("""
         SELECT h.id, h.flush_id, h.occurred_on, h.fresh_mg, h.dry_mg, h.correction_of, h.note, h.recorded_at,
+               hn.number AS harvest_number, h.deleted_at,
                COALESCE(ch.photo_id, original.photo_id) AS photo_id,
-               EXISTS(SELECT 1 FROM harvest replacement WHERE replacement.correction_of=h.id) AS superseded
+               EXISTS(SELECT 1 FROM harvest replacement WHERE replacement.correction_of=h.id
+                      AND replacement.deleted_at IS NULL) AS superseded
         FROM harvest h JOIN flush f ON f.id=h.flush_id
         LEFT JOIN container_harvest ch ON ch.harvest_id=h.id
         LEFT JOIN container_harvest original ON original.harvest_id=h.correction_of
+        LEFT JOIN harvest_number hn ON hn.harvest_id=h.id
         WHERE f.container_id=:id
         ORDER BY h.occurred_on, h.recorded_at, h.id
     """), {'id': identifier}).mappings():
@@ -570,7 +589,17 @@ def container_details(connection, identifier):
                 SELECT revision, action, previous_value, new_value, reason, recorded_at, discard_reason
                 FROM container_event WHERE container_id=:id ORDER BY revision DESC
             """), {'id': identifier}).mappings()]
-    return {**item, 'observations': observations,
+    totals = connection.execute(text(f"""
+        SELECT COALESCE(SUM(fresh_mg),0) AS fresh_mg, COUNT(*) AS harvest_count
+        FROM ({CURRENT_HARVESTS}) h JOIN flush f ON f.id=h.flush_id WHERE f.container_id=:id
+    """), {'id': identifier}).mappings().one()
+    harvested = sum(1 for flush in flushes for harvest in flush['harvests']
+                    if not harvest['superseded'] and harvest['deleted_at'] is None)
+    total_mg = totals['fresh_mg'] or 0
+    return {**item, 'harvest_statistics': {
+                'total_fresh_g': _grams(total_mg), 'harvest_count': harvested,
+                'average_fresh_g': _grams(int((Decimal(total_mg) / Decimal(harvested)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))) if harvested else None,
+            }, 'observations': observations,
             'photos': read_photos(connection, identifier), 'flushes': flushes,
             'timeline': _container_timeline(connection, identifier, item, observations, flushes, history),
             'history': history,
@@ -605,6 +634,17 @@ def change_container_lifecycle(database, identifier, command):
         now = stamp()
         connection.execute(text('UPDATE container SET lifecycle=:state WHERE record_id=:id'),
                            {'id': identifier, 'state': command.lifecycle})
+        if item['lifecycle'] == 'completed' and command.lifecycle == 'ready':
+            # A released physical ID may since have been reassigned. Detach it
+            # from this historical record before reopening to avoid a collision.
+            in_use = connection.execute(text("""SELECT 1 FROM container WHERE container_code=:code
+                AND released_at IS NULL AND record_id<>:id"""), {'code': item['code'], 'id': identifier}).first()
+            if in_use:
+                _, replacement_code = allocate_identity(connection, 'container')
+                connection.exec_driver_sql('UPDATE container SET container_code=?, released_at=NULL WHERE record_id=?',
+                                           (replacement_code, identifier))
+            else:
+                connection.exec_driver_sql('UPDATE container SET released_at=NULL WHERE record_id=?', (identifier,))
         _container_event(connection, item, 'lifecycle', item['lifecycle'], command.lifecycle, '', now)
         return container_details(connection, identifier)
 
@@ -723,7 +763,54 @@ def add_harvest(database, identifier, flush_id, command):
                 INSERT INTO harvest (id, flush_id, occurred_on, fresh_mg, dry_mg, correction_of, note, recorded_at)
                 VALUES (?,?,?,?,?,?,?,?)
             """, (fields['request_id'], *values, now))
+            _assign_harvest_number(connection, identifier, fields['request_id'], fields['correction_of'])
             _touch_record(connection, identifier, now)
+        return container_details(connection, identifier)
+
+
+def _assign_harvest_number(connection, container_id, harvest_id, correction_of=None):
+    if correction_of:
+        number = connection.execute(text('SELECT number FROM harvest_number WHERE harvest_id=:id'),
+                                    {'id': correction_of}).scalar_one()
+    else:
+        number = connection.execute(text('SELECT COALESCE(MAX(number),0)+1 FROM harvest_number WHERE container_id=:id'),
+                                    {'id': container_id}).scalar_one()
+    connection.execute(text('INSERT INTO harvest_number (harvest_id,container_id,number) VALUES (:harvest,:container,:number)'),
+                       {'harvest': harvest_id, 'container': container_id, 'number': number})
+
+
+def edit_harvest(database, identifier, harvest_id, command):
+    command = EditHarvest.model_validate(command)
+    masses = tuple(None if value is None else int(value * 1000) for value in (command.fresh_g, command.dry_g))
+    with database.write() as connection:
+        _row(connection, CONTAINER_ROWS + ' WHERE r.id=:id', identifier, 'Container not found.')
+        row = connection.execute(text('''SELECT h.flush_id,f.started_on FROM harvest h JOIN flush f ON f.id=h.flush_id
+            WHERE h.id=:id AND f.container_id=:container AND h.deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM harvest replacement WHERE replacement.correction_of=h.id AND replacement.deleted_at IS NULL)'''),
+            {'id': harvest_id, 'container': identifier}).first()
+        if not row:
+            raise KeyError('Current harvest not found.')
+        if command.occurred_on.isoformat() < row.started_on:
+            raise StaleSetting('Harvest date must be on or after the start of its flush.')
+        connection.execute(text('''UPDATE harvest SET occurred_on=:date,fresh_mg=:fresh,dry_mg=:dry,note=:note
+            WHERE id=:id'''), {'date': command.occurred_on.isoformat(), 'fresh': masses[0], 'dry': masses[1],
+                                'note': command.note, 'id': harvest_id})
+        _touch_record(connection, identifier, stamp())
+        return container_details(connection, identifier)
+
+
+def delete_harvest(database, identifier, harvest_id):
+    with database.write() as connection:
+        _row(connection, CONTAINER_ROWS + ' WHERE r.id=:id', identifier, 'Container not found.')
+        row = connection.execute(text('''SELECT h.id FROM harvest h JOIN flush f ON f.id=h.flush_id
+            WHERE h.id=:harvest AND f.container_id=:container AND h.deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM harvest replacement WHERE replacement.correction_of=h.id AND replacement.deleted_at IS NULL)'''),
+            {'harvest': harvest_id, 'container': identifier}).first()
+        if not row:
+            raise KeyError('Current harvest not found.')
+        now = stamp()
+        connection.execute(text('UPDATE harvest SET deleted_at=:at WHERE id=:id'), {'at': now, 'id': harvest_id})
+        _touch_record(connection, identifier, now)
         return container_details(connection, identifier)
 
 
@@ -768,6 +855,7 @@ def finish_harvest(database, identifier, command, photo=None):
             INSERT INTO harvest (id, flush_id, occurred_on, fresh_mg, dry_mg, note, recorded_at)
             VALUES (?,?,?,?,?,?,?)
         ''', (request_id, flush_id, occurred_on, *masses, command.note, now))
+        _assign_harvest_number(connection, identifier, request_id)
         if photo:
             store_photo(database, connection, item, request_id, None, photo)
         connection.exec_driver_sql('INSERT INTO container_harvest (harvest_id, payload_hash, photo_id) VALUES (?,?,?)',

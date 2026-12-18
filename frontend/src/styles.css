@@ -84,6 +84,12 @@ td .linked-reference .culture-thumbnail, td .linked-reference .photo-placeholder
 .harvest-record span { display: block; }
 .harvest-record p { margin-bottom: 0; }
 .harvest-record button { margin-top: 8px; }
+.harvest-dialog { width: min(720px, calc(100vw - 2rem)); max-width: none; max-height: calc(100dvh - 2rem); overflow: auto; }
+.harvest-statistics { justify-content: flex-start; gap: 1.5rem; flex-wrap: wrap; }
+.harvest-statistics > div { display: grid; gap: .25rem; min-width: 8rem; }
+.harvest-history-item { border-top: 1px solid var(--line, #d8ddd8); padding: 1rem 0; }
+.harvest-history-item h4 { margin: 0 0 .5rem; }
+.grow-event-photos { display: flex; flex-wrap: wrap; gap: .75rem; }
 
 .dashboard-table td { white-space: normal; overflow-wrap: break-word; }
 .dashboard-table td:first-child { min-width: 9rem; }

@@ -711,6 +711,16 @@ def create_app(frontend_dist: Path = FRONTEND_DIST, database: Database | None = 
         require_session(request, mutation=True)
         return domain_call(lambda: grows.add_harvest(require_storage(), str(identifier), str(flush_id), body))
 
+    @app.put('/api/v1/containers/{identifier}/harvests/{harvest_id}')
+    def edit_container_harvest(request: Request, identifier: UUID, harvest_id: UUID, body: grows.EditHarvest):
+        require_session(request, mutation=True)
+        return domain_call(lambda: grows.edit_harvest(require_storage(), str(identifier), str(harvest_id), body))
+
+    @app.delete('/api/v1/containers/{identifier}/harvests/{harvest_id}')
+    def delete_container_harvest(request: Request, identifier: UUID, harvest_id: UUID):
+        require_session(request, mutation=True)
+        return domain_call(lambda: grows.delete_harvest(require_storage(), str(identifier), str(harvest_id)))
+
     @app.post('/api/v1/containers/{identifier}/harvest')
     async def harvest_container(request: Request, identifier: UUID, body: Annotated[grows.FinishHarvest, Query()]):
         require_session(request, mutation=True)

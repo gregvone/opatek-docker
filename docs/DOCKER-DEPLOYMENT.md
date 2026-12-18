@@ -20,6 +20,30 @@ The default deployment uses HTTP on the private interface. Keep the port behind 
 - Image rebuilds and container restarts preserve the named volume. `docker compose down` leaves volumes in place. `docker compose down -v` deletes them.
 - The container filesystem is read-only except `/tmp`; request logs are disabled and app logs go to the container stream. Credentials are not written to the app's backup archive.
 
+## Upgrading with harvest history
+
+The application runs database migrations at startup. The harvest-history migration
+preserves existing flushes, measurements, lineage links, and photo files, while
+adding permanent harvest numbers and soft-delete history. Back up the current
+`.opatek.zip` from **Backup & restore** before upgrading, then rebuild and restart
+without removing the named volume:
+
+```sh
+docker compose up -d --build
+docker compose logs --tail=100 opatek
+```
+
+Do not use `docker compose down -v` during an upgrade. A completed container can
+be reopened from its status controls; if its physical container ID has already
+been reused, Opa TEK detaches that ID from the reopened historical record.
+Harvest edits and deletion update yield totals without rewriting lifecycle
+history. Deleted harvests remain in the database as historical tombstones, and
+their numbers remain reserved.
+
+This repository currently has a CI workflow that builds the application and
+printer images but no registry publishing workflow. A published image tag must
+therefore be supplied by the deployment's configured registry process.
+
 ## Browser restore
 
 The browser uploads a standard `.opatek.zip` as a bounded raw request. The archive is written with owner-only permissions under the temporary `.restore/uploads` folder. The preview runs the existing archive checks for path safety, duplicates, size and compression limits, manifest hashes, schema support, SQLite integrity/foreign keys, and original photo bytes. A 15-minute preview token binds the confirmation to the reviewed archive digest.

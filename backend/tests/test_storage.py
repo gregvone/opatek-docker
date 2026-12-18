@@ -34,7 +34,7 @@ def test_new_database_empty_and_settings_survive_restart(tmp_path):
     database = Database(tmp_path)
     database.initialize()
     assert database.path == tmp_path / 'data' / 'app.sqlite3'
-    assert database.summary() == {'status': 'ready', 'schema_revision': '0039_generic_spool_job_ids', 'record_count': 0}
+    assert database.summary() == {'status': 'ready', 'schema_revision': '0040_harvest_history', 'record_count': 0}
     with database.engine.connect() as connection:
         installation = connection.exec_driver_sql('SELECT installation_id FROM app_metadata').scalar_one()
         assert str(uuid.UUID(installation)) == installation

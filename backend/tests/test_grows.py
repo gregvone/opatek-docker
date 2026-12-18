@@ -555,6 +555,8 @@ def test_recipes_upgrade_keeps_populated_container_relationships(tmp_path):
                 expected = [(*row, None, None, None, None, 'image/png', 0) for row in rows] if table == 'culture_photo' else rows
                 if table == 'container_event':
                     expected = [(*row, None) for row in rows]
+                if table == 'harvest':
+                    expected = [(*row, None) for row in rows]
                 assert after == expected
         with pytest.raises(IntegrityError, match='Attachment requires a culture or container'):
             with migrated.write() as connection:
@@ -691,7 +693,10 @@ def test_harvest_action_consumes_spawn_and_releases_container_id(db):
         assert grows.get_container(db, identifier)['flushes'] == completed['flushes']
         assert grows.get_container(db, new['id'])['flushes'] == []
         assert grows.get_container(db, sibling['id'])['lifecycle'] == 'growing'
-        grows.change_container_archive(db, identifier, {'revision': completed['revision'], 'confirmed': True,
+        reopened = update_state(db, identifier, 'ready', revision=completed['revision'])
+        assert reopened['lifecycle'] == 'ready' and reopened['released_at'] is None
+        assert reopened['code'] != new['code']
+        grows.change_container_archive(db, identifier, {'revision': reopened['revision'], 'confirmed': True,
                                                          'archived': True, 'reason': 'Retired cycle'})
         for cycle in (identifier, new['id']):
             label = client.get(f'/r/{cycle}', follow_redirects=False)
@@ -700,3 +705,33 @@ def test_harvest_action_consumes_spawn_and_releases_container_id(db):
         culture_label = client.get(f"/r/{donor['id']}", follow_redirects=False)
         assert culture_label.headers['location'] == f"/#/cultures?record={donor['id']}"
         assert client.get(f'/r/{uuid4()}').status_code == 404
+
+
+def test_harvest_edit_delete_numbering_statistics_and_reopen(db):
+    mix = recipes.create_recipe(db, request_fields(category='substrate', name='Numbered substrate', mix='Fixture'))
+    donor = ready_spawn(db)
+    [container] = grows.register_independent_containers(db, request_fields(
+        quantity=1, source_id=donor['id'], recipe_id=mix['id'], ratio='1:1'))['records']
+    identifier = container['id']
+    update_state(db, identifier, 'ready')
+    update_state(db, identifier, 'fruiting', revision=2)
+    first = grows.finish_harvest(db, identifier, harvest(revision=3, more_flushes=True, fresh_g='2.500'))
+    assert first['flushes'][0]['harvests'][0]['harvest_number'] == 1
+    update_state(db, identifier, 'fruiting', revision=4)
+    second = grows.finish_harvest(db, identifier, harvest(revision=5, more_flushes=False, fresh_g='3.500'))
+    second_harvest = second['flushes'][1]['harvests'][0]
+    assert second_harvest['harvest_number'] == 2
+    edited = grows.edit_harvest(db, identifier, second_harvest['id'], {
+        'occurred_on': '2026-01-07', 'fresh_g': '4.500', 'dry_g': '0.500', 'note': 'Corrected'})
+    assert edited['lifecycle'] == 'completed'
+    assert edited['harvest_statistics'] == {'total_fresh_g': '7.000', 'harvest_count': 2, 'average_fresh_g': '3.500'}
+    deleted = grows.delete_harvest(db, identifier, first['flushes'][0]['harvests'][0]['id'])
+    assert deleted['lifecycle'] == 'completed'
+    assert deleted['harvest_statistics'] == {'total_fresh_g': '4.500', 'harvest_count': 1, 'average_fresh_g': '4.500'}
+    reopened = update_state(db, identifier, 'ready', revision=second['revision'])
+    assert reopened['lifecycle'] == 'ready' and reopened['released_at'] is None
+    reopened = update_state(db, identifier, 'fruiting', revision=reopened['revision'])
+    final = grows.finish_harvest(db, identifier, harvest(revision=reopened['revision'], more_flushes=False,
+                                                         fresh_g='1.250'))
+    assert final['flushes'][2]['harvests'][0]['harvest_number'] == 3
+    assert [h['harvest_number'] for f in final['flushes'] for h in f['harvests']] == [1, 2, 3]

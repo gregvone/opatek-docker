@@ -197,7 +197,7 @@ def test_m5_upgrade_retains_preference_and_installation(tmp_path):
     db=Database(tmp_path)
     try:
         db.initialize()
-        assert db.revision=='0039_generic_spool_job_ids'
+        assert db.revision=='0040_harvest_history'
         assert db.get_setting('appearance','sidebar_collapsed')==(True,3)
         assert counts(db)=={}
         assert list_reference(db)['items']==[]

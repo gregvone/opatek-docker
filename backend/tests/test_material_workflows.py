@@ -228,7 +228,7 @@ def test_upgrade_preserves_legacy_syringe_lineage_and_lifecycle_history(tmp_path
 
     database.initialize()
     try:
-        assert database.revision == '0039_generic_spool_job_ids'
+        assert database.revision == '0040_harvest_history'
         new = cultures.get_culture(database, ids['new'][0])
         assert (new['code'], new['lifecycle'], new['remaining_ml'], new['next_states']) == (
             ids['new'][1], 'ready', 6, [],

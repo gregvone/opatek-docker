@@ -137,7 +137,7 @@ def test_upgrade_keeps_installed_entry_link_bookmark_and_photo(tmp_path):
         engine.dispose()
     db.initialize()
     try:
-        assert db.revision == '0039_generic_spool_job_ids'
+        assert db.revision == '0040_harvest_history'
         create_entry(db, CreateEntry(request_id=uuid4(), name='Another entry'))
         [entry] = list_reference(db, favorites_only=True)['items']
         assert (entry['id'], entry['note'], entry['bookmark_revision']) == (PROFILE_A, 'Old note', 2)
